@@ -59,6 +59,8 @@ struct MeterSettings
     // Sound Field
     int polarDetection = 0;              // 0 Peak 1 RMS 2 Envelope
     bool scopeFollow = true;             // 오실로스코프 Follow Pitch
+    int specPoints = 512;                // Spectrum 점 수 (256 / 512 / 1024 / 2048)
+    int sgBins = 512;                    // Spectrogram 빈 수 (256 / 512 / 1024)
     // Intelligibility
     int relaySource = -1;                // Relay 슬롯 (−1 = 없음)
     int listenerEnv = 0;                 // 0 Low 1 Medium 2 High Noise
@@ -111,6 +113,8 @@ struct MeterSettings
         o->setProperty ("sgOverlap", sgOverlap);
         o->setProperty ("polarDetection", polarDetection);
         o->setProperty ("scopeFollow", scopeFollow);
+        o->setProperty ("specPoints", specPoints);
+        o->setProperty ("sgBins", sgBins);
         o->setProperty ("relaySource", relaySource);
         o->setProperty ("listenerEnv", listenerEnv);
         return juce::var (o);
@@ -160,6 +164,8 @@ struct MeterSettings
         if (v.hasProperty ("overlap"))        overlap = juce::jlimit (0.0f, 0.9375f, (float) (double) v["overlap"]);
         if (v.hasProperty ("polarDetection")) polarDetection = juce::jlimit (0, 2, (int) v["polarDetection"]);
         if (v.hasProperty ("scopeFollow"))    scopeFollow = (bool) v["scopeFollow"];
+        if (v.hasProperty ("specPoints"))     specPoints = juce::jlimit (128, 2048, (int) v["specPoints"]);
+        if (v.hasProperty ("sgBins"))         sgBins = juce::jlimit (128, 1024, (int) v["sgBins"]);
         if (v.hasProperty ("relaySource"))    relaySource = juce::jlimit (-1, 7, (int) v["relaySource"]);
         if (v.hasProperty ("listenerEnv"))    listenerEnv = juce::jlimit (0, 2, (int) v["listenerEnv"]);
     }

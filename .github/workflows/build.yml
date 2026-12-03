@@ -28,16 +28,20 @@ jobs:
       - name: Configure
         working-directory: plugin
         run: cmake -B build -A x64   # 설치된 최신 Visual Studio 자동 선택
-      - name: Build VST3
+      - name: Build VST3 + Host
         working-directory: plugin
-        run: cmake --build build --config Release --target R9Meter_VST3 --parallel
+        run: cmake --build build --config Release --target R9Meter_VST3 R9MeterHost --parallel
       - name: Zip VST3
         shell: pwsh
-        run: Compress-Archive -Path "plugin/build/R9Meter_artefacts/Release/VST3/R9 Meter.vst3" -DestinationPath R9Meter-VST3-Windows.zip
+        run: |
+          Compress-Archive -Path "plugin/build/R9Meter_artefacts/Release/VST3/R9 Meter.vst3" -DestinationPath R9Meter-VST3-Windows.zip
+          Compress-Archive -Path "plugin/build/R9MeterHost_artefacts/Release/R9 Meter Host.exe" -DestinationPath R9MeterHost-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: vst3
-          path: R9Meter-VST3-Windows.zip
+          path: |
+            R9Meter-VST3-Windows.zip
+            R9MeterHost-Windows.zip
 
   apk-android:
     runs-on: ubuntu-latest
@@ -76,7 +80,9 @@ jobs:
           body: |
             main 브랜치 최신 빌드 (${{ github.sha }})
             - R9Meter-VST3-Windows.zip → 압축을 풀고 "R9 Meter.vst3" 폴더를 C:\Program Files\Common Files\VST3\ 에 복사
-            - R9Meter.apk → adb install -r R9Meter.apk
+            - R9MeterHost-Windows.zip → DAW 없이 Windows 출력(유튜브 등)을 R9에 표시하는 앱. 압축을 풀고 "R9 Meter Host.exe" 실행
+            - R9Meter.apk → 플러그인/호스트의 ADB 탭 "최신 APK 설치" 또는 adb install -r R9Meter.apk
           files: |
             R9Meter-VST3-Windows.zip
+            R9MeterHost-Windows.zip
             R9Meter.apk

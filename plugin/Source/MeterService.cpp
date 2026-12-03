@@ -244,7 +244,15 @@ void MeterService::processAudio()
             mono[(size_t) i] = m / (float) juce::jmax (1, chs);
         }
         spectrum.process (mono.data(), n);
-        sgram.process (mono.data(), n);
+        // Spectrogram: 작은 조각으로 넣어서 FFT 프레임을 하나도 빠뜨리지 않고 모두 열로 만듦
+        // (예전: 38 ms마다 최신 것만 보냄 → 프레임이 1~2개씩 불규칙하게 빠져 시간축이 떨림)
+        for (int o = 0; o < n; o += 256)
+        {
+            const int m = juce::jmin (256, n - o);
+            sgram.process (mono.data() + o, m);
+            if (sgram.takeNewFrame() && (panelMask.load() & pSpectrogram) != 0 && ! paused.load())
+                queueSpectrogramColumn();
+        }
         soundField.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         scope.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         lastAudioMs = juce::Time::getMillisecondCounterHiRes();
@@ -371,13 +379,7 @@ void MeterService::handleNetwork()
     if (socket == nullptr) return;
 
     spectrum.takeNewFrame();
-    const bool newFft = sgram.takeNewFrame();
-    const auto nowMs = juce::Time::getMillisecondCounterHiRes();
-    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 38.0 && (panelMask.load() & pSpectrogram) != 0)
-    {
-        lastSpectrogramMs = nowMs;
-        sendSpectrogram();
-    }
+    sendSpectrogram();
     if (socket == nullptr) return;
 
     if (frameCounter % 3 == 0)
@@ -431,7 +433,7 @@ void MeterService::sendSpectrum()
     out.writeByte ((char) s.spectrumType);
     if (s.spectrumType == 0)
     {
-        spectrum.linearSpectrum (512, fMin, fMax, scratch);
+        spectrum.linearSpectrum (s.specPoints, fMin, fMax, scratch);
         out.writeShort ((short) scratch.size());
         out.writeFloat (fMin);
         out.writeFloat (fMax);
@@ -448,17 +450,33 @@ void MeterService::sendSpectrum()
     sendMessage (msg::spectrum, out.getData(), out.getDataSize(), false);
 }
 
+// Spectrogram 열: 512개 로그 간격 빈 (−120..0 dB → 0..255). FFT 홉마다 하나씩 (4096·75 % → 약 47열/초)
+void MeterService::queueSpectrogramColumn()
+{
+    if (sgPending.size() >= 64) sgPending.erase (sgPending.begin()); // 연결이 막히면 오래된 것부터 버림
+    const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, sgram.getSampleRate() * 0.5);
+    const int bins = getSettings().sgBins;
+    sgram.linearSpectrum (bins, fMin, fMax, sgScratch, false);
+    std::vector<juce::uint8> col ((size_t) bins);
+    for (int k = 0; k < bins; ++k)
+        col[(size_t) k] = (juce::uint8) juce::jlimit (0, 255, (int) std::lround ((sgScratch[(size_t) k] + 120.0f) * 255.0f / 120.0f));
+    sgPending.push_back (std::move (col));
+}
+
 void MeterService::sendSpectrogram()
 {
+    if (sgPending.empty()) return;
     const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, sgram.getSampleRate() * 0.5);
-    sgram.linearSpectrum (160, fMin, fMax, scratch, false);
-    juce::MemoryOutputStream out (300);
-    out.writeShort ((short) scratch.size());
-    out.writeFloat (fMin);
-    out.writeFloat (fMax);
-    for (float v : scratch) // -120..0 dB → 0..255
-        out.writeByte ((char) (juce::uint8) juce::jlimit (0, 255, (int) std::lround ((v + 120.0f) * 255.0f / 120.0f)));
-    sendMessage (msg::spectrogram, out.getData(), out.getDataSize(), false);
+    for (auto& col : sgPending)
+    {
+        juce::MemoryOutputStream out (col.size() + 16);
+        out.writeShort ((short) col.size());
+        out.writeFloat (fMin);
+        out.writeFloat (fMax);
+        out.write (col.data(), col.size());
+        if (! sendMessage (msg::spectrogram, out.getData(), out.getDataSize(), false)) break;
+    }
+    sgPending.clear();
 }
 
 // 0x0D SCOPE (30 Hz): VU · 피크 · 3밴드 · 대역 상관도 · 파형 열 · 오실로스코프

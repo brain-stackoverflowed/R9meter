@@ -101,6 +101,8 @@ object Prefs {
     var sgHistory: Float get() = float("sgHistory", 8f); set(v) = setFloat("sgHistory", v)
     var sgLod: Int get() = int("sgLod", 1); set(v) = setInt("sgLod", v)            // 0 Low 1 Medium 2 High
     var sgFloor: Int get() = int("sgFloor", 1); set(v) = setInt("sgFloor", v)      // 0 −80 1 −100 2 −120 dB
+    var sgTop: Int get() = int("sgTop", 1); set(v) = setInt("sgTop", v)            // 가장 밝은 레벨: 0 0 1 −12 2 −24 3 −36 dB
+    var sgTilt: Int get() = int("sgTilt", 2); set(v) = setInt("sgTilt", v)         // 색 기울기: 0 끔 1 3 2 4.5 3 6 dB/oct
 
     // Sound Field (표시)
     var sfMode: Int get() = int("sfMode", 0); set(v) = setInt("sfMode", v)       // 0 Polar Sample 1 Polar Level 2 Lissajous

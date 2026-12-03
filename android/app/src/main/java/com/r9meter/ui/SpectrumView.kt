@@ -179,8 +179,9 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
 
     private fun drawWaterfall(c: Canvas, left: Float, right: Float, top: Float, bottom: Float, xOf: (Float) -> Float) {
         val sg = MeterModel.spectrogram
-        waterfall.setPalette(3, -100f)   // 테마 컬러맵
+        waterfall.setPalette(3, -100f, -12f)   // 테마 컬러맵
         waterfall.ingest(1)
+        waterfall.setTilt(when (Prefs.specTiltDisp) { 1 -> 3f; 2 -> 4.5f; 3 -> 6f; else -> 0f }, sg.fMin, sg.fMax)
         lastSgTotal = sg.total
         r.set(left, top, right, bottom); c.drawRect(r, plotBg)
         if (waterfall.bins == 0) return

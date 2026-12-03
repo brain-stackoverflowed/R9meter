@@ -12,10 +12,12 @@ import kotlin.math.max
 /** Spectrogram 색표 (Insight: Grayscale / Hot / Ice). 입력 바이트 0..255 = −120..0 dB */
 object SgPalette {
     val names = listOf("Grayscale", "Hot", "Ice", "테마 컬러맵")
-    fun fill(lut: IntArray, scheme: Int, floorDb: Float) {
+    /** floorDb(검정) ~ topDb(가장 밝음) 사이를 색으로 */
+    fun fill(lut: IntArray, scheme: Int, floorDb: Float, topDb: Float = 0f) {
+        val span = (topDb - floorDb).coerceAtLeast(10f)
         for (b in 0 until 256) {
             val db = b * 120f / 255f - 120f
-            lut[b] = color(((db - floorDb) / -floorDb).coerceIn(0f, 1f), scheme)
+            lut[b] = color(((db - floorDb) / span).coerceIn(0f, 1f), scheme)
         }
     }
 
@@ -56,25 +58,57 @@ class ScrollImage(private val rows: Int) {
     private var lutKey = -1
     private val src = Rect()
     private val dst = RectF()
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint()   // 보간 없음: 빈·줄 경계가 뭉개지지 않게 (피크가 선명)
 
     /** 한 줄이 나타내는 시간 (초) — 실제 도착 간격으로 추정 */
     var rowSeconds = 0.04f
         private set
     private var lastNanos = 0L
 
-    fun setPalette(scheme: Int, floorDb: Float) {
-        val key = scheme * 1000 + floorDb.toInt()
-        if (key != lutKey) { lutKey = key; SgPalette.fill(lut, scheme, floorDb); repaintAll() }
+    fun setPalette(scheme: Int, floorDb: Float, topDb: Float = 0f) {
+        val key = scheme * 1000000 + floorDb.toInt() * 1000 + topDb.toInt()
+        if (key != lutKey) { lutKey = key; SgPalette.fill(lut, scheme, floorDb, topDb); repaintAll() }
+    }
+
+    // 색에만 적용하는 기울기 (고역이 어둡게 묻히지 않게). 원본 값(말풍선 dB)은 그대로
+    private var tiltB = IntArray(0)
+    private var tiltKey = Float.NaN
+    private var tiltF0 = 20f; private var tiltF1 = 20000f
+    fun setTilt(dbPerOct: Float, fMin: Float, fMax: Float) {
+        val key = dbPerOct * 7919f + fMin + fMax * 3f + bins * 13f
+        if (key == tiltKey) return
+        tiltKey = key; tiltF0 = fMin; tiltF1 = fMax
+        rebuildTilt(dbPerOct)
+        repaintAll()
+    }
+    private var tiltDb = 0f
+    private fun rebuildTilt(dbPerOct: Float) {
+        tiltDb = dbPerOct
+        if (tiltB.size != bins) tiltB = IntArray(bins)
+        val oct = kotlin.math.ln(tiltF1 / tiltF0) / kotlin.math.ln(2f)
+        for (k in 0 until bins) {
+            val octFrom1k = kotlin.math.ln(tiltF0 / 1000f) / kotlin.math.ln(2f) + oct * (k + 0.5f) / bins
+            tiltB[k] = Math.round(dbPerOct * octFrom1k * 255f / 120f)
+        }
+    }
+    private fun colorOf(k: Int, v: Int) = lut[(v + (if (k < tiltB.size) tiltB[k] else 0)).coerceIn(0, 255)]
+    /** 기울기를 적용한 값 (0..255) — 3D 높이용 */
+    fun tiltedAt(age: Int, bin: Int): Int {
+        val v = valueAt(age, bin)
+        return if (v < 0) v else (v + (if (bin < tiltB.size) tiltB[bin] else 0)).coerceIn(0, 255)
     }
 
     private fun repaintAll() {
         val b = bmp ?: return
         for (r in 0 until rows) {
-            for (k in 0 until bins) line[k] = lut[raw[r * bins + k].toInt() and 0xFF]
+            for (k in 0 until bins) line[k] = colorOf(k, raw[r * bins + k].toInt() and 0xFF)
             b.setPixels(line, 0, bins, 0, r, bins, 1)
         }
     }
+
+    /** 지금까지 만든 줄 수 (부드러운 스크롤 계산용) */
+    var rowsTotal = 0L
+        private set
 
     /** 새 열을 가져와 쌓음. speed = 몇 열을 한 줄로 합칠지. @return 새 줄이 생겼는지 */
     fun ingest(speed: Int, onRow: ((IntArray, Int) -> Unit)? = null): Boolean {
@@ -87,6 +121,7 @@ class ScrollImage(private val rows: Int) {
                 bins = n
                 bmp = Bitmap.createBitmap(n, rows, Bitmap.Config.ARGB_8888).apply { eraseColor(lut[0]) }
                 line = IntArray(n); raw = ByteArray(n * rows); head = 0; filled = 0; aggCount = 0
+                rebuildTilt(tiltDb)
             }
             for (k in 0 until n) {
                 val v = col[k].toInt() and 0xFF
@@ -95,7 +130,8 @@ class ScrollImage(private val rows: Int) {
             if (++aggCount >= speed) {
                 head = (head - 1 + rows) % rows
                 val base = head * bins
-                for (k in 0 until n) { line[k] = lut[agg[k]]; raw[base + k] = agg[k].toByte() }
+                for (k in 0 until n) { line[k] = colorOf(k, agg[k]); raw[base + k] = agg[k].toByte() }
+                rowsTotal++
                 bmp?.setPixels(line, 0, n, 0, head, n, 1)
                 filled = minOf(filled + 1, rows)
                 onRow?.invoke(agg, n)
@@ -121,10 +157,13 @@ class ScrollImage(private val rows: Int) {
     /**
      * 최근 visibleRows 줄을 rect에 그림. 최신이 위(top)이고 아래로 갈수록 과거.
      */
-    fun draw(c: Canvas, left: Float, top: Float, right: Float, bottom: Float, visibleRows: Int = rows) {
+    fun draw(c: Canvas, left: Float, top: Float, right: Float, bottom: Float, visibleRows: Int = rows, extraRows: Int = 0) {
         val b = bmp ?: return
-        val vis = visibleRows.coerceIn(1, rows)
-        val h = bottom - top
+        val vis0 = visibleRows.coerceIn(1, rows)
+        // extraRows: 부드러운 스크롤 때 위로 밀린 만큼 아래에 더 그릴 줄
+        val vis = (vis0 + extraRows).coerceAtMost(rows)
+        val h = (bottom - top) * vis / vis0
+        @Suppress("NAME_SHADOWING") val bottom = top + h
         val firstLen = minOf(vis, rows - head)            // head..끝
         val y1 = top + h * firstLen / vis
         src.set(0, head, bins, head + firstLen); dst.set(left, top, right, y1)

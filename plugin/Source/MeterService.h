@@ -74,6 +74,7 @@ private:
     void sendLevels();
     void sendSpectrum();
     void sendSpectrogram();
+    void queueSpectrogramColumn();
     void sendSoundField();
     void sendLayouts();
     void sendThemes();
@@ -91,6 +92,8 @@ private:
     r9::SpectrumAnalyzer spectrum, sgram;
     r9::SoundFieldAnalyzer soundField;
     r9::ScopeAnalyzer scope;
+    std::vector<std::vector<juce::uint8>> sgPending;
+    std::vector<float> sgScratch;
     std::vector<r9::WaveColumn> waveCols;
     std::vector<float> scopeBuf, bandPts[3];
     // R9 화면에 있는 패널만 보냄 (R9 수신·발열 부담 감소). 새 연결은 전부 켬

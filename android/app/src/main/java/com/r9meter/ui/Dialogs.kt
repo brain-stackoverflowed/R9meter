@@ -254,12 +254,14 @@ fun Activity.showLevelsOptions(server: MeterServer) {
 // ---------------------------------------------------------------- Spectrum / Spectrogram / Sound Field
 private val avgOptions = listOf(0f to "Real-time", 100f to "100 ms", 300f to "300 ms", 1000f to "1 s", 3000f to "3 s", -1f to "Infinite")
 private val fftOptions = listOf(1024, 2048, 4096, 8192, 16384)
+private val fftOptionsSpec = listOf(1024, 2048, 4096, 8192, 16384, 32768)
 private val windowNames = listOf("Hann", "Hamming", "Blackman", "Bartlett", "Kaiser")
 private val overlapOptions = listOf(0.5f to "2x (50 %)", 0.75f to "4x (75 %)", 0.875f to "8x (87.5 %)")
 
 private fun Activity.fftChoices(col: LinearLayout, server: MeterServer, sizeKey: String, overlapKey: String, size: Int, overlap: Float) {
-    choice(col, "FFT Size", fftOptions.map { it.toString() }, fftOptions.indexOf(size).let { if (it < 0) 2 else it }) {
-        server.sendState(JSONObject().put(sizeKey, fftOptions[it]))
+    val opts = if (sizeKey == "fftSize") fftOptionsSpec else fftOptions
+    choice(col, "FFT Size (클수록 저역 해상도↑, 반응↓)", opts.map { "$it  (${String.format(Locale.US, "%.1f", 48000.0 / it)} Hz 간격)" }, opts.indexOf(size).let { if (it < 0) 3 else it }) {
+        server.sendState(JSONObject().put(sizeKey, opts[it]))
     }
     choice(col, "Overlap", overlapOptions.map { it.second }, overlapOptions.indexOfFirst { kotlin.math.abs(it.first - overlap) < 0.01f }.let { if (it < 0) 0 else it }) {
         server.sendState(JSONObject().put(overlapKey, overlapOptions[it].first.toDouble()))
@@ -278,6 +280,10 @@ fun Activity.showSpectrumOptions(server: MeterServer) {
     check(col, "Show Peak Hold", Prefs.specShowPeak) { Prefs.specShowPeak = it }
     choice(col, "Peak Hold Time (ms)", Prefs.peakHoldNames.toList(), Prefs.specPeakIdx) { Prefs.specPeakIdx = it }
     fftChoices(col, server, "fftSize", "overlap", st.fftSize, st.overlap)
+    val pts = listOf(256, 512, 1024, 2048)
+    choice(col, "Resolution (표시 점 수, 클수록 R9 부담↑)", pts.map { "$it" }, pts.indexOf(st.specPoints).let { if (it < 0) 1 else it }) {
+        server.sendState(JSONObject().put("specPoints", pts[it]))
+    }
     choice(col, "Window", windowNames, st.windowType) { server.sendState(JSONObject().put("windowType", it)) }
     col.addView(sectionLabel("표시"))
     choice(col, "dB Range (오른쪽 위 버튼과 같음)", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
@@ -300,6 +306,8 @@ fun Activity.showSpectrogramOptions(server: MeterServer) {
     choice(col, "Scroll Speed", listOf("Max Info", "Fast", "Medium", "Slow"), Prefs.sgSpeed) { Prefs.sgSpeed = it }
     choice(col, "2D 방향", listOf("주파수 가로 · 시간 ↓", "주파수 세로 · 시간 →"), Prefs.sgOrient) { Prefs.sgOrient = it }
     choice(col, "Floor", listOf("−80 dB", "−100 dB", "−120 dB"), Prefs.sgFloor) { Prefs.sgFloor = it }
+    choice(col, "Top (가장 밝은 레벨)", listOf("0 dB", "−12 dB", "−24 dB", "−36 dB"), Prefs.sgTop) { Prefs.sgTop = it }
+    choice(col, "Tilt (고역이 묻히지 않게, 색에만 적용)", listOf("끔", "3 dB/oct", "4.5 dB/oct", "6 dB/oct"), Prefs.sgTilt) { Prefs.sgTilt = it }
     col.addView(sectionLabel("3D"))
     choice(col, "Camera", SpectrogramView.CAMERAS.toList(), Prefs.sgCamera) { Prefs.sgCamera = it }
     val zooms = listOf(1.6f, 2f, 2.4f, 3f, 3.6f)
@@ -311,6 +319,10 @@ fun Activity.showSpectrogramOptions(server: MeterServer) {
     choice(col, "Level of Detail", listOf("Low", "Medium", "High (무거움)"), Prefs.sgLod) { Prefs.sgLod = it }
     col.addView(sectionLabel("FFT (Spectrogram 전용)"))
     fftChoices(col, server, "sgFftSize", "sgOverlap", st.sgFftSize, st.sgOverlap)
+    val bins = listOf(256, 512, 1024)
+    choice(col, "Resolution (주파수 빈 수, 클수록 R9 부담↑)", bins.map { "$it" }, bins.indexOf(st.sgBins).let { if (it < 0) 1 else it }) {
+        server.sendState(JSONObject().put("sgBins", bins[it]))
+    }
     col.addView(sectionLabel("2D: 손가락을 대면 주파수·시간·dB 표시 · 3D: 드래그 회전, 핀치 확대"))
     dialog("Spectrogram", col)
 }

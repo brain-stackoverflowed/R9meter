@@ -37,6 +37,8 @@ data class PluginState(
     val sgFftSize: Int = 4096,
     val sgOverlap: Float = 0.75f,
     val scopeFollow: Boolean = true,
+    val specPoints: Int = 512,
+    val sgBins: Int = 512,
 ) {
     companion object {
         fun fromJson(o: JSONObject, old: PluginState) = PluginState(
@@ -61,6 +63,8 @@ data class PluginState(
             sgFftSize = o.optInt("sgFftSize", old.sgFftSize),
             sgOverlap = o.optDouble("sgOverlap", old.sgOverlap.toDouble()).toFloat(),
             scopeFollow = o.optBoolean("scopeFollow", old.scopeFollow),
+            specPoints = o.optInt("specPoints", old.specPoints),
+            sgBins = o.optInt("sgBins", old.sgBins),
         )
     }
 }

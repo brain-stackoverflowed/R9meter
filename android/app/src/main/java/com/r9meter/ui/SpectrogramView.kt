@@ -68,10 +68,24 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
     })
 
     override fun showOptions() = onOptions()
-    override fun needsRedraw() = dirty || MeterModel.spectrogram.total != lastTotal || layoutOrPrefsChanged()
+    override fun needsRedraw() = dirty || scrolling || MeterModel.spectrogram.total != lastTotal || layoutOrPrefsChanged()
+
+    // 부드러운 스크롤: 화면 위치를 일정한 속도로 실제 줄 수에 따라가게 (데이터가 묶여 와도 일정하게 흐름)
+    private var displayPos = 0.0
+    private var scrolling = false
+    private fun scrollOffset(): Float {
+        val target = image.rowsTotal.toDouble()
+        val rate = 1.0 / max(0.005f, image.rowSeconds)
+        displayPos += frameDt * rate
+        if (target - displayPos > 4.0 || displayPos > target) displayPos = minOf(target, maxOf(displayPos, target - 1.0))
+        val off = (target - displayPos).toFloat()
+        scrolling = off > 0.01f
+        return off
+    }
 
     private fun speed() = when (Prefs.sgSpeed) { 1 -> 2; 2 -> 4; 3 -> 8; else -> 1 }
     private fun floorDb() = when (Prefs.sgFloor) { 0 -> -80f; 2 -> -120f; else -> -100f }
+    private fun topDb() = when (Prefs.sgTop) { 0 -> 0f; 2 -> -24f; 3 -> -36f; else -> -12f }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x; val y = e.y
@@ -108,8 +122,10 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
 
     override fun onDraw(c: Canvas) {
         dirty = false
-        image.setPalette(Prefs.sgColor, floorDb())
+        image.setPalette(Prefs.sgColor, floorDb(), topDb())
         image.ingest(speed())
+        val sg0 = MeterModel.spectrogram
+        image.setTilt(when (Prefs.sgTilt) { 1 -> 3f; 2 -> 4.5f; 3 -> 6f; else -> 0f }, sg0.fMin, sg0.fMax)
         lastTotal = MeterModel.spectrogram.total
         c.drawColor(Col.PANEL)
         if (Prefs.sgMode == 1) draw3D(c) else draw2D(c)
@@ -135,8 +151,11 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
         val rowSec = image.rowSeconds
         val totalSec = 512 * rowSec
 
+        val off = scrollOffset()
         if (!vertical) {
-            image.draw(c, pl, pt, pr, pb)
+            c.save(); c.clipRect(pl, pt, pr, pb); c.translate(0f, -off * (pb - pt) / 512f)
+            image.draw(c, pl, pt, pr, pb, 512, 4)
+            c.restore()
             for (f in FREQS) {
                 if (f > sg.fMax) break
                 val x = pl + (ln(f) - lnMin) / lnSpan * (pr - pl)
@@ -146,8 +165,10 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
             drawTimeTicks(c, totalSec) { frac -> pt + frac * (pb - pt) }
         } else {
             c.save()
+            c.clipRect(pl, pt, pr, pb)
             c.translate(pr, pb); c.rotate(-90f); c.scale(1f, -1f)
-            image.draw(c, 0f, 0f, pb - pt, pr - pl)
+            c.translate(0f, -off * (pr - pl) / 512f)
+            image.draw(c, 0f, 0f, pb - pt, pr - pl, 512, 4)
             c.restore()
             for (f in FREQS) {
                 if (f > sg.fMax) break
@@ -254,7 +275,7 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
                 val b1 = max(b0 + 1, (i + 1) * bins / nx)
                 var m = 0
                 var age = a0
-                while (age < a1) { var b = b0; while (b < b1) { val v = image.valueAt(age, b); if (v > m) m = v; b++ }; age += aStep }
+                while (age < a1) { var b = b0; while (b < b1) { val v = image.tiltedAt(age, b); if (v > m) m = v; b++ }; age += aStep }
                 vals[j * nx + i] = ((m - bFloor) / (255f - bFloor)).coerceIn(0f, 1f)
             }
         }

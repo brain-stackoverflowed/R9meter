@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(R9Meter VERSION 0.5.0)
+project(R9Meter VERSION 0.5.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +53,43 @@ target_link_libraries(R9Meter
         R9MeterData
         juce::juce_audio_utils
         juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# ------------------------------------------------------------------
+# R9 Meter Host: DAW 없이 Windows 출력(유튜브 등)을 WASAPI 루프백으로 잡아 R9에 표시
+juce_add_gui_app(R9MeterHost
+    PRODUCT_NAME "R9 Meter Host"
+    COMPANY_NAME "R9Meter")
+
+target_sources(R9MeterHost PRIVATE
+    Host/HostMain.cpp
+    Host/LoopbackCapture.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/MeterService.cpp
+    Source/AdbHelper.cpp
+    ../engine/LoudnessEngine.cpp
+    ../engine/Analyzers.cpp
+    ../engine/Intelligibility.cpp
+    ../engine/Scope.cpp)
+
+target_compile_definitions(R9MeterHost PRIVATE
+    JucePlugin_Name="R9 Meter"
+    JucePlugin_VersionString="${PROJECT_VERSION}"
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+
+target_compile_options(R9MeterHost PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
+target_link_libraries(R9MeterHost
+    PRIVATE
+        R9MeterData
+        juce::juce_audio_utils
+        juce::juce_dsp
+        $<$<PLATFORM_ID:Windows>:ole32>
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
