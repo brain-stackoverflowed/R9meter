@@ -47,7 +47,8 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
     private val fillPath = Path()
     private val r = RectF()
     private val pill = RectF()
-    private val waterfall = ScrollImage(160)
+    private val waterfall = ScrollImage(512)
+    private var wfScrolling = false
     private val tooltip = Tooltip(d)
     private val cursor = Paints.stroke(0x80FFFFFF.toInt(), 1f * d)
     private val refLine = Paints.dashed(Col.RED, 1.2f * d)
@@ -74,7 +75,7 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
 
     override fun showOptions() = onOptions()
     override fun needsRedraw(): Boolean {
-        val wf = showWaterfall() && MeterModel.spectrogram.total != lastSgTotal
+        val wf = showWaterfall() && (MeterModel.spectrogram.total != lastSgTotal || wfScrolling)
         return MeterModel.spectrumSeq != lastSeq || animating || wf || layoutOrPrefsChanged()
     }
 
@@ -109,7 +110,9 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         val right = width - pad - 30f * d
         val top = pad
         val wfOn = showWaterfall()
-        val specBottom = if (wfOn) top + (height - pad * 2) * 0.58f else height - pad - freqText.textSize - 6f * d
+        // 워터폴이 있으면 그래프는 가로로 넓은 비율(높이 ≈ 폭의 절반)로 줄이고 나머지를 워터폴에
+        val specBottom = if (wfOn) top + ((right - left) * 0.5f).coerceIn(110f * d, (height - pad * 2) * 0.58f)
+            else height - pad - freqText.textSize - 6f * d
         r.set(left, top, right, specBottom); c.drawRect(r, plotBg)
         plotL = left; plotT = top; plotR = right; plotB = specBottom
 
@@ -185,10 +188,24 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         lastSgTotal = sg.total
         r.set(left, top, right, bottom); c.drawRect(r, plotBg)
         if (waterfall.bins == 0) return
+        val off = waterfall.smoothOffset(frameDt)
+        wfScrolling = off > 0.01f
         c.save()
         c.clipRect(left, top, right, bottom)
-        waterfall.draw(c, xOf(sg.fMin), top, xOf(sg.fMax), bottom)
+        c.translate(0f, -off * (bottom - top) / 512f)
+        waterfall.draw(c, xOf(sg.fMin), top, xOf(sg.fMax), bottom, 512, 4)
         c.restore()
+        // 오른쪽 시간축 (위 = 지금)
+        val total = 512 * waterfall.rowSeconds
+        val step = when { total > 40f -> 10f; total > 16f -> 4f; total > 8f -> 2f; else -> 1f }
+        c.drawText("0s", right + 5f * d, top + tickText.textSize, tickText)
+        var t = step
+        while (t < total) {
+            val y = top + t / total * (bottom - top)
+            c.drawLine(right, y, right + 3f * d, y, grid)
+            c.drawText("−${t.toInt()}s", right + 5f * d, y + tickText.textSize * 0.35f, tickText)
+            t += step
+        }
     }
 
     private fun drawSpectrum(

@@ -70,15 +70,9 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
     override fun showOptions() = onOptions()
     override fun needsRedraw() = dirty || scrolling || MeterModel.spectrogram.total != lastTotal || layoutOrPrefsChanged()
 
-    // 부드러운 스크롤: 화면 위치를 일정한 속도로 실제 줄 수에 따라가게 (데이터가 묶여 와도 일정하게 흐름)
-    private var displayPos = 0.0
     private var scrolling = false
     private fun scrollOffset(): Float {
-        val target = image.rowsTotal.toDouble()
-        val rate = 1.0 / max(0.005f, image.rowSeconds)
-        displayPos += frameDt * rate
-        if (target - displayPos > 4.0 || displayPos > target) displayPos = minOf(target, maxOf(displayPos, target - 1.0))
-        val off = (target - displayPos).toFloat()
+        val off = image.smoothOffset(frameDt)
         scrolling = off > 0.01f
         return off
     }
@@ -211,7 +205,7 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
 
     // ───────── 3D ─────────
     private fun ensureMesh() {
-        val (gx, gz) = when (Prefs.sgLod) { 0 -> 40 to 32; 2 -> 96 to 72; else -> 64 to 48 }
+        val (gx, gz) = when (Prefs.sgLod) { 0 -> 64 to 40; 2 -> 176 to 96; else -> 112 to 64 }
         if (gx == nx && gz == nz) return
         nx = gx; nz = gz
         verts = FloatArray(nx * nz * 2); colors = IntArray(nx * nz * 2); vals = FloatArray(nx * nz)

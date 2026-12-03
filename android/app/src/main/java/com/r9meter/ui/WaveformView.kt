@@ -21,7 +21,7 @@ import kotlin.math.min
 class WaveformView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
     override val title = "Waveform"
     private val cols = 600
-    private val laneH = 96
+    private val laneH = 160
     private var lanes = 2
     private var bmp: Bitmap = Bitmap.createBitmap(cols, laneH * 2, Bitmap.Config.ARGB_8888)
     private var colPx = IntArray(laneH * 2)
@@ -102,24 +102,39 @@ class WaveformView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         val pad = 6f * d
         val left = pad; val right = width - pad; val top = pad; val bottom = height - pad
         dst.set(left, top, right, bottom); c.drawRect(dst, plotBg)
-        val lh = (bottom - top) / lanes
-        for (l in 0 until lanes) {
-            val cy = top + lh * l + lh / 2
-            c.drawLine(left, cy, right, cy, center)
+        // 세로로 긴 패널(전체화면 등): 시간이 위→아래로 흐르고 채널이 좌우 두 줄
+        val vertical = height > width * 1.2f
+        if (vertical) {
+            c.save()
+            c.translate(left, bottom); c.rotate(-90f)   // 로컬 x(시간, 최신 = 끝) → 화면 위, 로컬 y(채널) → 화면 오른쪽
+            drawStrip(c, bottom - top, right - left)
+            c.restore()
+            val lw = (right - left) / lanes
+            for (l in chs.indices) c.drawText(NAMES[chs[l]], left + lw * l + 6f * d, top + laneText.textSize + 4f * d, laneText)
+        } else {
+            c.save(); c.translate(left, top)
+            drawStrip(c, right - left, bottom - top)
+            c.restore()
+            val lh = (bottom - top) / lanes
+            for (l in chs.indices) c.drawText(NAMES[chs[l]], left + 6f * d, top + lh * l + laneText.textSize + 4f * d, laneText)
         }
-        val w = right - left
+    }
+
+    /** 로컬 좌표 (0,0)-(w,h)에 가로 방향(시간 →)으로 그림 */
+    private fun drawStrip(c: Canvas, w: Float, h: Float) {
+        val lh = h / lanes
+        for (l in 0 until lanes) { val cy = lh * l + lh / 2; c.drawLine(0f, cy, w, cy, center) }
         if (Prefs.wfLoop) {
-            src.set(0, 0, cols, laneH * lanes); dst.set(left, top, right, bottom)
+            src.set(0, 0, cols, laneH * lanes); dst.set(0f, 0f, w, h)
             c.drawBitmap(bmp, src, dst, bmpPaint)
-            val x = left + writeX.toFloat() / cols * w
-            c.drawLine(x, top, x, bottom, cursor)
+            val x = writeX.toFloat() / cols * w
+            c.drawLine(x, 0f, x, h, cursor)
         } else {
             // 오래된 부분(writeX..끝) → 왼쪽, 최신(0..writeX) → 오른쪽
             val olderW = (cols - writeX).toFloat() / cols * w
-            if (writeX < cols) { src.set(writeX, 0, cols, laneH * lanes); dst.set(left, top, left + olderW, bottom); c.drawBitmap(bmp, src, dst, bmpPaint) }
-            if (writeX > 0) { src.set(0, 0, writeX, laneH * lanes); dst.set(left + olderW, top, right, bottom); c.drawBitmap(bmp, src, dst, bmpPaint) }
+            if (writeX < cols) { src.set(writeX, 0, cols, laneH * lanes); dst.set(0f, 0f, olderW, h); c.drawBitmap(bmp, src, dst, bmpPaint) }
+            if (writeX > 0) { src.set(0, 0, writeX, laneH * lanes); dst.set(olderW, 0f, w, h); c.drawBitmap(bmp, src, dst, bmpPaint) }
         }
-        for (l in chs.indices) c.drawText(NAMES[chs[l]], left + 6f * d, top + lh * l + laneText.textSize + 4f * d, laneText)
     }
 
     companion object { private val NAMES = arrayOf("L", "R", "M", "S") }

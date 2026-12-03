@@ -82,7 +82,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
     }
 
     override fun showOptions() = onOptions()
-    override fun needsRedraw() = dirty || MeterModel.history.size != lastSize || MeterModel.state !== lastState || layoutOrPrefsChanged()
+    override fun needsRedraw() = dirty || (statsShown && MeterModel.loudnessSeq != lastLoudSeq) || MeterModel.history.size != lastSize || MeterModel.state !== lastState || layoutOrPrefsChanged()
 
     private fun totalSeconds() = MeterModel.history.size * MeterModel.HOP_SECONDS
     /** 자동 시간폭은 단계로만 바뀜 (매 점마다 폭이 바뀌면 전체가 출렁임) */
@@ -93,6 +93,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
 
     override fun onDraw(c: Canvas) {
         dirty = false
+        statsShown = false
         lastSize = MeterModel.history.size
         val st = MeterModel.state
         lastState = st
@@ -101,8 +102,13 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
         val left = pad
         val right = width - pad - 30f * d
         val top = pad
-        val bottom = height - pad - timeText.textSize - 6f * d
+        // 세로로 긴 화면: 그래프는 가로로 넓은 비율로 줄이고, 아래에 현재 라우드니스 수치
+        val full = height - pad - timeText.textSize - 6f * d
+        val plotMax = top + (right - left + 30f * d) * 0.75f
+        val showStats = full - plotMax > 110f * d
+        val bottom = if (showStats) plotMax else full
         r.set(left, top, right, bottom); c.drawRect(r, plotBg)
+        if (showStats) drawStats(c, pad, bottom + timeText.textSize + 18f * d, height - pad, st)
 
         fun yOf(v: Float) = bottom - ((v - yLo) / (yHi - yLo)).coerceIn(0f, 1f) * (bottom - top)
 
@@ -136,7 +142,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
                 if (x in left..right) {
                     c.drawLine(x, top, x, bottom, grid)
                     val label = if (win <= 180) String.format(Locale.US, if (tStep < 1) "%.1f" else "%.0f", t) else Fmt.time(t)
-                    c.drawText(label, x, height - pad, timeText)
+                    c.drawText(label, x, bottom + timeText.textSize + 4f * d, timeText)
                 }
                 t += tStep
             }
@@ -208,6 +214,48 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
                 cursorText.color = if (i[k].isValid() && i[k] > st.loudnessTarget + st.tolerance) Col.RED else Col.GREEN
                 c.drawText(iTxt, tx, by, cursorText)
             }
+        }
+    }
+
+    private var statsShown = false
+    private var lastLoudSeq = -1L
+    private val statLabel = Paints.text(Col.DIM, 12f * d, Paints.bold, Paint.Align.CENTER)
+    private val statValue = Paints.text(Col.TEXT, 30f * d, Paints.light, Paint.Align.CENTER)
+    private val statUnit = Paints.text(Col.DIM, 10.5f * d, align = Paint.Align.CENTER)
+    private val statSep = Paints.stroke(Col.GRID, 1f * d)
+    private val stTexts = Array(6) { CachedText(Fmt::lufs) }
+
+    /** 현재 수치: Momentary · Short-term · Integrated / LRA · True Peak · M Max */
+    private fun drawStats(c: Canvas, pad: Float, top: Float, bottom: Float, st: PluginState) {
+        statsShown = true
+        lastLoudSeq = MeterModel.loudnessSeq
+        val L = MeterModel.loudness
+        c.drawLine(pad, top - 8f * d, width - pad, top - 8f * d, statSep)
+        val unit = MeterModel.unit
+        val labels = arrayOf("Momentary", "Short-term", "Integrated", "LRA", "True Peak", "M Max")
+        val values = floatArrayOf(L.momentary, L.shortTerm, L.integrated, L.lra, L.truePeakMax, L.momentaryMax)
+        val units = arrayOf(unit, unit, unit, "LU", "dBTP", unit)
+        val over = booleanArrayOf(
+            L.momentary.isValid() && L.momentary > st.loudnessTarget,
+            L.shortTerm.isValid() && L.shortTerm > st.loudnessTarget,
+            L.integrated.isValid() && L.integrated > st.loudnessTarget + st.tolerance,
+            L.lra.isValid() && (L.lra < st.lraMin || L.lra > st.lraMax),
+            L.truePeakMax.isValid() && L.truePeakMax > st.peakTarget,
+            false)
+        val colW = (width - pad * 2) / 3f
+        val rowH = ((bottom - top) / 2f).coerceAtMost(90f * d)
+        statValue.fitTextSize("−88.8", colW - 10f * d, 32f * d, 14f * d)
+        for (k in 0 until 6) {
+            val cx = pad + colW * (k % 3) + colW / 2
+            val y0 = top + rowH * (k / 3)
+            c.drawText(labels[k], cx, y0 + statLabel.textSize, statLabel)
+            statValue.color = when {
+                over[k] -> if (k == 2 || k == 4 || k == 3) Col.RED else Col.YELLOW
+                k <= 2 && values[k].isValid() -> Col.GREEN
+                else -> Col.TEXT
+            }
+            c.drawText(stTexts[k].get(values[k]), cx, y0 + statLabel.textSize + statValue.textSize * 1.05f, statValue)
+            c.drawText(units[k], cx, y0 + statLabel.textSize + statValue.textSize * 1.05f + statUnit.textSize * 1.4f, statUnit)
         }
     }
 

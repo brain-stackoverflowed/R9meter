@@ -110,6 +110,16 @@ class ScrollImage(private val rows: Int) {
     var rowsTotal = 0L
         private set
 
+    // 부드러운 스크롤: 화면 위치를 일정한 속도로 실제 줄 수에 따라가게 (데이터가 묶여 와도 일정하게 흐름)
+    private var displayPos = 0.0
+    /** 이번 프레임에 위로 밀어 그릴 줄 수 (0..4). 0보다 크면 다음 프레임도 다시 그려야 함 */
+    fun smoothOffset(dt: Float): Float {
+        val target = rowsTotal.toDouble()
+        displayPos += dt / maxOf(0.005f, rowSeconds)
+        if (target - displayPos > 4.0 || displayPos > target) displayPos = minOf(target, maxOf(displayPos, target - 1.0))
+        return (target - displayPos).toFloat()
+    }
+
     /** 새 열을 가져와 쌓음. speed = 몇 열을 한 줄로 합칠지. @return 새 줄이 생겼는지 */
     fun ingest(speed: Int, onRow: ((IntArray, Int) -> Unit)? = null): Boolean {
         val sg = MeterModel.spectrogram
