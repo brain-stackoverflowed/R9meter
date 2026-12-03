@@ -20,12 +20,14 @@ import org.json.JSONObject
  * 패널 조합 자동 배치 (Insight 2의 탭 선택처럼): 고른 기능만으로 행을 만듦.
  *  - Loudness + Levels → 한 줄 (0.62 : 0.38)
  *  - Sound Field → Levels가 남아 있으면 Levels와, 아니면 History와 한 줄
- *  - History · Spectrum · Spectrogram → 각각 한 줄
+ *  - History · Spectrum · Spectrogram · Waveform → 각각 한 줄
+ *  - VU + Oscilloscope → 한 줄 (하나만 있으면 한 줄 전체)
  */
 object ComboLayout {
-    val ORDER = listOf("loudness", "levels", "soundfield", "history", "spectrum", "spectrogram")
+    val ORDER = listOf("loudness", "levels", "soundfield", "history", "spectrum", "spectrogram", "vu", "waveform", "oscilloscope")
     val NAMES = mapOf("loudness" to "Loudness", "levels" to "Levels", "soundfield" to "Sound Field",
-        "history" to "History", "spectrum" to "Spectrum", "spectrogram" to "Spectrogram")
+        "history" to "History", "spectrum" to "Spectrum", "spectrogram" to "Spectrogram",
+        "vu" to "VU", "waveform" to "Waveform", "oscilloscope" to "Oscilloscope")
 
     fun parse(s: String): List<String> = s.split(',').map { it.trim() }.filter { it in ORDER }.distinct()
 
@@ -58,6 +60,10 @@ object ComboLayout {
         if ("history" in ids && !historyUsed) row(0.9, "history")
         if ("spectrum" in ids) row(1.0, "spectrum")
         if ("spectrogram" in ids) row(1.0, "spectrogram")
+        if ("waveform" in ids) row(0.8, "waveform")
+        if ("vu" in ids && "oscilloscope" in ids) row(0.8, "vu", "oscilloscope", split = 0.5)
+        else if ("vu" in ids) row(0.8, "vu")
+        else if ("oscilloscope" in ids) row(0.8, "oscilloscope")
         return JSONObject().put("name", "조합").put("rows", rows)
     }
 

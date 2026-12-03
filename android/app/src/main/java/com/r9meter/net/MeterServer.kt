@@ -36,6 +36,8 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
         private const val SOUND_FIELD = 0x08
         private const val LAYOUT = 0x09
         private const val THEMES = 0x0C
+        private const val SCOPE = 0x0D
+        private const val BAND_POINTS = 0x0E
         // R9 → PC
         private const val SET_STATE = 0x81
         private const val COMMAND = 0x82
@@ -199,6 +201,8 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
                 MeterModel.layoutsJson = String(raw, 1, payloadLen, Charsets.UTF_8)
                 MeterModel.layoutsSeq++
             }
+            SCOPE -> MeterModel.scope.readFrame(p)
+            BAND_POINTS -> MeterModel.scope.readBandPoints(p)
             THEMES -> {
                 MeterModel.themesJson = String(raw, 1, payloadLen, Charsets.UTF_8)
                 MeterModel.themesSeq++
@@ -215,6 +219,7 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
     }
 
     fun sendCommand(cmd: String) = send(COMMAND, JSONObject().put("cmd", cmd).toString())
+    fun sendCommand(o: JSONObject) = send(COMMAND, o.toString())
 
     private fun send(type: Int, json: String) {
         val o = out ?: return

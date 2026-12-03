@@ -30,12 +30,13 @@ data class PluginState(
     val measuring: Boolean = true,
     val spectrumType: Int = 0,
     val spectrumAvgMs: Float = 0f,
-    val fftSize: Int = 4096,
+    val fftSize: Int = 8192,
     val windowType: Int = 0,
-    val overlap: Float = 0.5f,
+    val overlap: Float = 0.75f,
     val polarDetection: Int = 0,
     val sgFftSize: Int = 4096,
     val sgOverlap: Float = 0.75f,
+    val scopeFollow: Boolean = true,
 ) {
     companion object {
         fun fromJson(o: JSONObject, old: PluginState) = PluginState(
@@ -59,6 +60,7 @@ data class PluginState(
             polarDetection = o.optInt("polarDetection", old.polarDetection),
             sgFftSize = o.optInt("sgFftSize", old.sgFftSize),
             sgOverlap = o.optDouble("sgOverlap", old.sgOverlap.toDouble()).toFloat(),
+            scopeFollow = o.optBoolean("scopeFollow", old.scopeFollow),
         )
     }
 }
@@ -172,6 +174,109 @@ class SoundFieldData {
     }
 }
 
+/**
+ * VU · 파형 · 오실로스코프 · 3밴드 (0x0D, 30 Hz) + 대역별 Sound Field 점 (0x0E)
+ * 네트워크 스레드가 쓰고 UI 스레드가 읽음.
+ */
+class ScopeData {
+    private val lock = Any()
+    /** VU 선형 (L, R, M, S) — 사인 RMS 기준 */
+    val vu = FloatArray(4)
+    private val peakAcc = FloatArray(4)
+    /** 모노 저/중/고역 RMS (선형) */
+    val bands = FloatArray(3)
+    val bandCorr = FloatArray(3)
+    @Volatile var seq = 0L
+
+    // 파형 열 링: 열마다 11바이트 (L/R/M/S min,max ×127 + 3밴드 0..255 = −96..0 dB)
+    val colSize = 11
+    private val ringCols = 8192
+    private val ring = ByteArray(ringCols * colSize)
+    @Volatile var colTotal = 0L
+        private set
+
+    // 오실로스코프
+    private val scopeBuf = FloatArray(1024)
+    private var scopeN = 0
+    @Volatile var period = 0
+    @Volatile var sampleRate = 48000f
+    @Volatile var scopeSeq = 0L
+
+    // 대역 점
+    private val bandPts = Array(3) { FloatArray(4096) }
+    private val bandN = IntArray(3)
+    @Volatile var bandSeq = 0L
+
+    fun readFrame(p: java.nio.ByteBuffer) {
+        val ver = p.get().toInt()
+        if (ver < 1) return
+        for (c in 0 until 4) vu[c] = p.float
+        synchronized(lock) { for (c in 0 until 4) peakAcc[c] = maxOf(peakAcc[c], p.float) }
+        for (b in 0 until 3) bands[b] = p.float
+        for (b in 0 until 3) bandCorr[b] = p.float
+        val nc = p.short.toInt() and 0xFFFF
+        synchronized(lock) {
+            for (k in 0 until nc) {
+                val slot = ((colTotal % ringCols).toInt()) * colSize
+                p.get(ring, slot, colSize)
+                colTotal++
+            }
+        }
+        val scale = p.float
+        val per = p.int
+        val n = p.short.toInt() and 0xFFFF
+        synchronized(lock) {
+            scopeN = minOf(n, scopeBuf.size)
+            for (k in 0 until n) { val v = p.get() / 127f * scale; if (k < scopeBuf.size) scopeBuf[k] = v }
+        }
+        period = per
+        if (p.remaining() >= 4) sampleRate = p.float
+        scopeSeq++
+        seq++
+    }
+
+    fun readBandPoints(p: java.nio.ByteBuffer) {
+        synchronized(lock) {
+            for (b in 0 until 3) {
+                val n = p.short.toInt() and 0xFFFF
+                val dst = bandPts[b]
+                var c = bandN[b]
+                if (c + n * 2 > dst.size) c = 0
+                for (k in 0 until n * 2) { val v = p.short / 16384f; if (c < dst.size) dst[c++] = v }
+                bandN[b] = c
+            }
+        }
+        bandSeq++
+    }
+
+    /** 마지막 호출 이후 피크 (선형) */
+    fun takePeaks(dst: FloatArray) = synchronized(lock) {
+        for (c in 0 until 4) { dst[c] = peakAcc[c]; peakAcc[c] = 0f }
+    }
+
+    /** since 이후 새 열들. block(ring, offset). @return 새 total */
+    fun forEachColumn(since: Long, block: (ByteArray, Int) -> Unit): Long = synchronized(lock) {
+        var k = maxOf(since, colTotal - ringCols)
+        while (k < colTotal) { block(ring, ((k % ringCols).toInt()) * colSize); k++ }
+        colTotal
+    }
+
+    /** 오실로스코프 창 복사. @return 점 수 */
+    fun copyScope(dst: FloatArray): Int = synchronized(lock) {
+        val n = minOf(scopeN, dst.size)
+        System.arraycopy(scopeBuf, 0, dst, 0, n)
+        n
+    }
+
+    /** 대역 b(0 저 1 중 2 고)의 점을 dst에 (l,r 교대). @return 점 개수 */
+    fun takeBand(b: Int, dst: FloatArray): Int = synchronized(lock) {
+        val n = minOf(bandN[b], dst.size)
+        System.arraycopy(bandPts[b], 0, dst, 0, n)
+        bandN[b] = 0
+        n / 2
+    }
+}
+
 object MeterModel {
     const val HOP_SECONDS = 0.1
 
@@ -193,6 +298,7 @@ object MeterModel {
     fun publishSpectrum(f: SpectrumFrame) { spectrum = f; spectrumSeq++ }
     val spectrogram = SpectrogramColumns()
     val soundField = SoundFieldData()
+    val scope = ScopeData()
     /** 레이아웃 JSON (플러그인에서 받음) */
     @Volatile var layoutsJson: String = ""
     @Volatile var layoutsSeq = 0L

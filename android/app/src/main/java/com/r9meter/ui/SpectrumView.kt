@@ -22,9 +22,9 @@ import kotlin.math.pow
  *  - Linear(로그 간격 선) / 1/3 Octave / Octave / Critical Bands(막대)
  *  - 오른쪽 위 dB 범위 버튼: 60 / 90 / 120 dB 순환
  *  - 옥타브 스무딩 (없음, 1/12, 1/6, 1/3), 회색 그라데이션 채움 + 흰 선, 피크홀드(선택)
- *  - 에너지 집중: 장기 평균(1/3 oct 스무딩)을 기울기 기준선(−3/−4.5/−6 dB/oct)에 맞춘 뒤,
- *    전체 평균보다 임계값(+9/+6/+4 dB) 이상 높고 1/6 옥타브 이상 이어지는 대역에 빨간 빛 띠.
- *    옵션 "기준선 표시"로 장기 평균 곡선과 임계선을 함께 볼 수 있음
+ *  - 표시 기울기(Tilt): Pro-Q 기본과 같은 4.5 dB/oct (1 kHz 기준)
+ *  - 레조넌스: 장기 평균이 주변 1옥타브 평균보다 임계값 이상 튀어나온 좁은 피크에 빨간 띠
+ *  - 스타일: 선+그라데이션 / 컬러맵 채움 / Color Bars (레벨별 색 막대)
  *  - 손가락을 대면 그 지점의 주파수 · 음이름 · dB 말풍선
  *  - 패널이 충분히 높으면 아래에 워터폴 (주파수 가로, 시간 ↓)
  * 계산(FFT 크기, 창, 오버랩, 평균)은 PC에서 함.
@@ -52,8 +52,8 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
     private val cursor = Paints.stroke(0x80FFFFFF.toInt(), 1f * d)
     private val refLine = Paints.dashed(Col.RED, 1.2f * d)
     private val avgLine = Paints.stroke(0x80FFB0BC.toInt(), 1.2f * d)
-    private var avgSm = FloatArray(0)
-    private var flag = BooleanArray(0)
+    private var base = FloatArray(0)
+    private var csum = DoubleArray(0)
     private var touchX = -1f
     private var plotL = 0f; private var plotT = 0f; private var plotR = 0f; private var plotB = 0f
 
@@ -204,7 +204,7 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         val dt = frameDt
         val upA = 1f - exp(-dt / 0.02f)
         val downA = 1f - exp(-dt / 0.09f)
-        val avgA = 1f - exp(-dt / when (Prefs.specEnergySec) { 0 -> 1f; 2 -> 10f; else -> 3f })
+        val avgA = 1f - exp(-dt / when (Prefs.resSec) { 0 -> 0.5f; 2 -> 3f; else -> 1f })
         var moving = false
         for (k in 0 until n) {
             val t = frame.db[k]
@@ -237,10 +237,15 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
                 xs[k] = xOf(freqs[k])
             }
         }
-        if (shaderKey != top * 7f + bottom) {
-            shaderKey = top * 7f + bottom
+        // 표시 기울기 (Pro-Q와 같은 방식, 1 kHz 기준) — 이후 모든 표시·판정은 기울인 값으로
+        val tilt = when (Prefs.specTiltDisp) { 1 -> 3f; 2 -> 4.5f; 3 -> 6f; else -> 0f }
+        if (tilt != 0f) for (k in 0 until n) sm[k] += tilt * log2(freqs[k] / 1000f)
+
+        val style = if (Prefs.specStyle >= 0) Prefs.specStyle else Themes.spectrumStyle
+        if (shaderKey != top * 7f + bottom + style * 100000f) {
+            shaderKey = top * 7f + bottom + style * 100000f
             val lc = Col.LINE and 0xFFFFFF
-            area.shader = if (Themes.spectrumStyle == 1) Themes.verticalShader(top, bottom, 0.12f, 235)
+            area.shader = if (style == 1) Themes.verticalShader(top, bottom, 0.12f, 235)
                 else LinearGradient(0f, top, 0f, bottom, 0x50000000 or lc, 0x06000000 or lc, Shader.TileMode.CLAMP)
             val rc = Col.RED and 0xFFFFFF
             glow.shader = LinearGradient(0f, top, 0f, bottom, rc, (0xFF shl 24) or rc, Shader.TileMode.CLAMP)
@@ -258,8 +263,26 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
 
         c.save()
         c.clipRect(left, top, right, bottom)
-        if (Prefs.specEnergyLevel > 0 || Prefs.specEnergyRef) drawEnergy(c, n, linear, top, bottom, dbLo, ppo, yOf)
-        if (linear) {
+        if (linear && (Prefs.resLevel > 0 || Prefs.resRef)) drawResonance(c, n, top, bottom, dbLo, ppo, yOf)
+        if (linear && style == 2) {
+            // Color Bars (MiniMeters): 주파수마다 막대, 색 = 그 높이의 레벨을 컬러맵으로
+            for (k in 0 until n) {
+                val x0 = if (k > 0) (xs[k - 1] + xs[k]) / 2 else xs[k]
+                val x1 = if (k < n - 1) (xs[k] + xs[k + 1]) / 2 else xs[k]
+                val t = ((sm[k] - dbLo) / -dbLo).coerceIn(0f, 1f)
+                bar.shader = null
+                bar.color = Themes.mapColor(0.08f + 0.92f * t)
+                r.set(x0, yOf(sm[k]), x1 + 0.6f, bottom); c.drawRect(r, bar)
+            }
+            path.reset()
+            for (k in 0 until n) if (k == 0) path.moveTo(xs[k], yOf(sm[k])) else path.lineTo(xs[k], yOf(sm[k]))
+            line.alpha = 170; c.drawPath(path, line); line.alpha = 255
+            if (Prefs.specShowPeak) {
+                path.reset()
+                for (k in 0 until n) if (k == 0) path.moveTo(xs[k], yOf(peak[k])) else path.lineTo(xs[k], yOf(peak[k]))
+                c.drawPath(path, peakLine)
+            }
+        } else if (linear) {
             path.reset(); fillPath.reset()
             for (k in 0 until n) {
                 val x = xs[k]; val y = yOf(sm[k])
@@ -286,61 +309,38 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
     }
 
     /**
-     * 에너지 집중 판정
-     *  1) 장기 평균(avg)을 1/3 옥타브로 한 번 더 스무딩 (빈 하나짜리 튐 무시)
-     *  2) 기울기 보정: v = avgSm + tilt·log2(f/1k)  → 기울기대로 떨어지는 스펙트럼이면 평평해짐
-     *  3) 기준 = v의 평균 (봉우리에 끌려가지 않게 2단계)
-     *  4) v − 기준 > 임계값 이고 1/6 옥타브 이상 이어지면 표시
+     * 레조넌스 표시 (Pro-Q처럼 주변보다 튀어나온 좁은 피크)
+     *  1) 장기 평균 avg (0.5/1/3 초)
+     *  2) 기준선 = 주변 1옥타브(±½ oct) 평균
+     *  3) avg − 기준선 > 임계값(+8/+6/+4 dB) 인 곳 = 레조넌스 → 빨간 세로 띠 (튀어나온 만큼 진하게)
+     *  넓게 솟은 대역은 기준선도 함께 올라가므로 표시되지 않음
      */
-    private fun drawEnergy(c: Canvas, n: Int, linear: Boolean, top: Float, bottom: Float, dbLo: Float, ppo: Float, yOf: (Float) -> Float) {
-        val tiltBase = when (Prefs.specTilt) { 0 -> 3f; 2 -> 6f; else -> 4.5f }
-        val slope = if (linear) tiltBase else tiltBase - 3f   // 밴드는 대역폭만큼 +3 dB/oct
-        val thr = when (Prefs.specEnergyLevel) { 3 -> 4f; 2 -> 6f; else -> 9f }
-        if (avgSm.size != n) { avgSm = FloatArray(n); flag = BooleanArray(n) }
-        val half = if (linear) max(1, (ppo / 6f).toInt()) else 0
+    private fun drawResonance(c: Canvas, n: Int, top: Float, bottom: Float, dbLo: Float, ppo: Float, yOf: (Float) -> Float) {
+        val thr = when (Prefs.resLevel) { 1 -> 8f; 3 -> 4f; else -> 6f }
+        if (base.size != n) { base = FloatArray(n); csum = DoubleArray(n + 1) }
+        val half = max(2, (ppo / 2f).toInt())
+        csum[0] = 0.0
+        for (k in 0 until n) csum[k + 1] = csum[k] + avg[k]
         for (k in 0 until n) {
-            if (half == 0) { avgSm[k] = avg[k]; continue }
             val a = max(0, k - half); val b = minOf(n, k + half + 1)
-            var s = 0f; for (i in a until b) s += avg[i]
-            avgSm[k] = s / (b - a)
+            base[k] = ((csum[b] - csum[a]) / (b - a)).toFloat()
         }
-        fun ok(k: Int) = freqs[k] in 40f..16000f && avgSm[k] > dbLo + 3f
-        var sum = 0f; var cnt = 0
-        for (k in 0 until n) if (ok(k)) { sum += avgSm[k] + slope * log2(freqs[k] / 1000f); cnt++ }
-        if (cnt < 4) return
-        val m1 = sum / cnt
-        sum = 0f; cnt = 0
-        for (k in 0 until n) if (ok(k)) { val v = avgSm[k] + slope * log2(freqs[k] / 1000f); if (v < m1 + 6f) { sum += v; cnt++ } }
-        if (cnt < 4) return
-        val ref = sum / cnt
-
-        if (Prefs.specEnergyRef) {   // 기준선(임계선)과 장기 평균 곡선
+        if (Prefs.resRef) {
             path.reset()
-            for (k in 0 until n) { val y = yOf(ref + thr - slope * log2(freqs[k] / 1000f)); if (k == 0) path.moveTo(xs[k], y) else path.lineTo(xs[k], y) }
+            for (k in 0 until n) { val y = yOf(base[k] + thr); if (k == 0) path.moveTo(xs[k], y) else path.lineTo(xs[k], y) }
             c.drawPath(path, refLine)
             path.reset()
-            for (k in 0 until n) { val y = yOf(avgSm[k]); if (k == 0) path.moveTo(xs[k], y) else path.lineTo(xs[k], y) }
+            for (k in 0 until n) { val y = yOf(avg[k]); if (k == 0) path.moveTo(xs[k], y) else path.lineTo(xs[k], y) }
             c.drawPath(path, avgLine)
         }
-        if (Prefs.specEnergyLevel == 0) return
-
-        for (k in 0 until n) flag[k] = freqs[k] >= 30f && avgSm[k] > dbLo + 3f &&
-            avgSm[k] + slope * log2(freqs[k] / 1000f) - ref > thr
-        // 1/6 옥타브보다 짧은 구간은 지움
-        val minRun = if (linear) max(2, (ppo / 6f).toInt()) else 1
-        var k = 0
-        while (k < n) {
-            if (!flag[k]) { k++; continue }
-            var e = k; while (e < n && flag[e]) e++
-            if (e - k < minRun) for (i in k until e) flag[i] = false
-            k = e
-        }
-        for (i in 0 until n) {
-            if (!flag[i]) continue
-            val excess = avgSm[i] + slope * log2(freqs[i] / 1000f) - ref - thr
-            glow.alpha = (50 + 100 * (excess / 6f).coerceIn(0f, 1f)).toInt()
-            val x0 = if (i > 0) (xs[i - 1] + xs[i]) / 2 else xs[i]
-            val x1 = if (i < n - 1) (xs[i] + xs[i + 1]) / 2 else xs[i]
+        if (Prefs.resLevel == 0) return
+        for (k in 1 until n - 1) {
+            if (freqs[k] < 30f || avg[k] < dbLo + 12f) continue
+            val prom = avg[k] - base[k] - thr
+            if (prom <= 0f) continue
+            glow.alpha = (60 + 120 * (prom / 6f).coerceIn(0f, 1f)).toInt()
+            val x0 = (xs[k - 1] + xs[k]) / 2
+            val x1 = (xs[k] + xs[k + 1]) / 2
             r.set(x0, top, x1 + 0.5f, bottom)
             c.drawRect(r, glow)
         }

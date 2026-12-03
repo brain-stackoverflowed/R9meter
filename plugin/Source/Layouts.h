@@ -21,6 +21,9 @@ namespace Layouts
             { "spectrum",        "Spectrum" },
             { "spectrogram",     "Spectrogram" },
             { "soundfield",      "Sound Field" },
+            { "vu",              "VU" },
+            { "waveform",        "Waveform" },
+            { "oscilloscope",    "Oscilloscope" },
         };
         return p;
     }

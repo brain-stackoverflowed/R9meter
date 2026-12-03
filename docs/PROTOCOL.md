@@ -18,6 +18,8 @@
 | 0x08 | SOUND_FIELD (30 Hz) | `f32 correlation, balance` · `u16 n` · `n × (i16 L, i16 R)` (16384 = 1.0) · `u8 bins` · `bins × u16 polar level` (16384 = 1.0) |
 | 0x09 | LAYOUT | JSON `{active, presets:[{name, rows:[{weight, split, cells:[panelId…]}]}]}` |
 | 0x0C | THEMES | JSON `{active, custom:[theme…]}` — 기본 테마는 themes/builtin.json, 키 설명은 같은 파일 |
+| 0x0D | SCOPE | u8 ver=1, f32×4 VU(L,R,M,S 선형, 사인 RMS 기준), f32×4 샘플 피크, f32×3 모노 대역 RMS(저/중/고, 200 Hz·3 kHz), f32×3 대역 상관도, u16 열 수 + 열×11바이트(L/R/M/S min,max i8 ×127 + 대역 u8 0..255=−96..0 dB, 열 = 256 샘플), f32 스코프 피크, i32 주기(샘플), u16 n + n×i8(피크로 정규화, 4배 줄인 모노), f32 샘플레이트 |
+| 0x0E | BAND_POINTS | 저/중/고역 각각: u16 n + n×(i16 l, i16 r) (16384 = 1.0) |
 
 접속 직후 순서: `HELLO → STATE → HISTORY_RESET → LOUDNESS(히스토리 전체를 2048포인트씩)`.
 히스토리는 100 ms 간격이며 `firstIndex`는 이어붙일 위치입니다.
@@ -29,6 +31,8 @@
 | 0x81 | SET_STATE | JSON 일부. `{"preset":3}` → 프리셋 적용. 타깃류 값을 따로 바꾸면 Custom(-1) |
 | 0x82 | COMMAND | JSON `{"cmd":"reset" \| "pause" \| "resume"}` |
 
-설정 키: `preset, loudnessTarget, tolerance, peakTarget, lraMin, lraMax, gate("off"|"program"|"dialogue"), rmsIntegrationMs, hold, measureStopped, spectrumType, spectrumAvgMs, fftSize, windowType, overlap, sgFftSize, sgOverlap, polarDetection, layoutActive, themeActive`
+COMMAND `{"cmd":"panels","ids":[...]}`: R9 화면에 있는 패널만 전송 (spectrum, spectrogram, soundfield, bandpoints, vu/waveform/oscilloscope/scope). 새 연결은 전부 켬.
+
+설정 키: `preset, loudnessTarget, tolerance, peakTarget, lraMin, lraMax, gate("off"|"program"|"dialogue"), rmsIntegrationMs, hold, measureStopped, spectrumType, spectrumAvgMs, fftSize, windowType, overlap, sgFftSize, sgOverlap, polarDetection, scopeFollow, layoutActive, themeActive`
 
 패널 ID: `loudness, loudnessCompact, levels, history, spectrum, spectrogram, soundfield`

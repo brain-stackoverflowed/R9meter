@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(R9Meter VERSION 0.4.1)
+project(R9Meter VERSION 0.5.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +34,8 @@ target_sources(R9Meter PRIVATE
     Source/AdbHelper.cpp
     ../engine/LoudnessEngine.cpp
     ../engine/Analyzers.cpp
-    ../engine/Intelligibility.cpp)
+    ../engine/Intelligibility.cpp
+    ../engine/Scope.cpp)
 
 # 기본 테마 (R9 앱 assets와 같은 파일)
 juce_add_binary_data(R9MeterData SOURCES ../themes/builtin.json)

@@ -11,8 +11,8 @@ android {
         applicationId = "com.r9meter"
         minSdk = 29          // FiiO R9: Android 10 이상
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.5.0"
     }
 
     // 고정 서명 키: CI 빌드마다 키가 바뀌면 "업데이트"가 안 되고 삭제 후 재설치만 됨.

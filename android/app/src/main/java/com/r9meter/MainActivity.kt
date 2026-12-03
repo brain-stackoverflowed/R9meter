@@ -37,6 +37,9 @@ import com.r9meter.ui.showLoudnessOptions
 import com.r9meter.ui.showSoundFieldOptions
 import com.r9meter.ui.showSpectrogramOptions
 import com.r9meter.ui.showSpectrumOptions
+import com.r9meter.ui.showVuOptions
+import com.r9meter.ui.showWaveformOptions
+import com.r9meter.ui.showOscilloscopeOptions
 import com.r9meter.ui.showTargetsDialog
 import com.r9meter.ui.showAppSettings
 import org.json.JSONArray
@@ -59,6 +62,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var lastFrameNanos = 0L
     private var lastLayoutsSeq = -1L
     private var lastThemesSeq = 0L
+    private var currentPreset = JSONObject()
+    private var lastPanelsKey = ""
+    private var wasConnected = false
     private var layouts: JSONObject = JSONObject()
     private var activeLayout = 0
 
@@ -148,6 +154,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         "spectrum" -> SpectrumView(this) { showSpectrumOptions(server) }
         "spectrogram" -> SpectrogramView(this) { showSpectrogramOptions(server) }
         "soundfield" -> SoundFieldView(this) { showSoundFieldOptions(server) }
+        "vu" -> com.r9meter.ui.VuView(this) { showVuOptions() }
+        "waveform" -> com.r9meter.ui.WaveformView(this) { showWaveformOptions() }
+        "oscilloscope" -> com.r9meter.ui.OscilloscopeView(this) { showOscilloscopeOptions(server) }
         else -> LoudnessView(this, { showTargetsDialog(server) }, { showLoudnessOptions(server) })
     }
 
@@ -163,11 +172,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         val ids = ComboLayout.parse(Prefs.combo)
         if (ids.isNotEmpty()) {
             layoutName.text = "조합 ▾"
-            host.apply(ComboLayout.build(ids))
+            currentPreset = ComboLayout.build(ids)
+            host.apply(currentPreset)
             return
         }
         val p = layouts.optJSONArray("presets")?.optJSONObject(activeLayout) ?: return
         layoutName.text = p.optString("name", "Layout") + " ▾"
+        currentPreset = p
         host.apply(p)
     }
 
@@ -237,7 +248,22 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         for (m in host.visibleMeters) {
             if (m.needsRedraw()) { m.frameDt = dt; m.invalidate() }
         }
-        if (++frameCount % 10 == 0) updateHeader()
+        if (++frameCount % 10 == 0) { updateHeader(); syncPanels() }
+    }
+
+    /** 화면에 있는 패널만 PC가 보내도록 알림 (R9 수신·발열 부담 감소) */
+    private fun syncPanels() {
+        val conn = MeterModel.connected
+        val ids = ComboLayout.idsOf(currentPreset).toMutableSet()
+        if ("spectrum" in ids && Prefs.specWaterfall) ids.add("spectrogram")
+        if ("soundfield" in ids && Prefs.sfColor == 2) ids.add("bandpoints")
+        if ("soundfield" in ids && (Prefs.sfColor == 1 || Prefs.sfCorr == 1)) ids.add("scope")
+        val key = ids.sorted().joinToString(",")
+        if (conn && (!wasConnected || key != lastPanelsKey)) {
+            server.sendCommand(JSONObject().put("cmd", "panels").put("ids", JSONArray(ids.toList())))
+            lastPanelsKey = key
+        }
+        wasConnected = conn
     }
 
     private fun updateHeader() {

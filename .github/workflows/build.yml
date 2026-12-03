@@ -19,6 +19,7 @@ jobs:
           g++ -std=c++17 -O2 -I.. test_engine.cpp ../LoudnessEngine.cpp -o test && ./test
           g++ -std=c++17 -O2 -I.. test_analyzers.cpp ../Analyzers.cpp -o ta && ./ta
           g++ -std=c++17 -O2 -I.. test_intelligibility.cpp ../Intelligibility.cpp ../Analyzers.cpp -o ti && ./ti
+          g++ -std=c++17 -O2 -I.. test_scope.cpp ../Scope.cpp -o ts && ./ts
 
   vst3-windows:
     runs-on: windows-latest

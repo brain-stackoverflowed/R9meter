@@ -51,13 +51,14 @@ struct MeterSettings
     // Spectrum / Spectrogram (Insight의 Spectrum 옵션)
     int spectrumType = 0;                // 0 Linear, 1 1/3 Octave, 2 Full Octave, 3 Critical Bands
     float spectrumAvgMs = 0.0f;          // 0 = Real Time, -1 = 무한
-    int fftSize = 4096;                  // Window Size
+    int fftSize = 8192;                  // Window Size (저역 해상도: 8192 → 5.9 Hz 간격)
     int windowType = 0;                  // 0 Hann 1 Hamming 2 Blackman 3 Bartlett 4 Kaiser
-    float overlap = 0.5f;                // 0.5 / 0.75 / 0.875
+    float overlap = 0.75f;               // 0.5 / 0.75 / 0.875 (8192에서 75 % → 약 23 Hz 갱신)
     int sgFftSize = 4096;                // Spectrogram FFT size (Insight는 Spectrum과 별도)
     float sgOverlap = 0.75f;
     // Sound Field
     int polarDetection = 0;              // 0 Peak 1 RMS 2 Envelope
+    bool scopeFollow = true;             // 오실로스코프 Follow Pitch
     // Intelligibility
     int relaySource = -1;                // Relay 슬롯 (−1 = 없음)
     int listenerEnv = 0;                 // 0 Low 1 Medium 2 High Noise
@@ -109,6 +110,7 @@ struct MeterSettings
         o->setProperty ("sgFftSize", sgFftSize);
         o->setProperty ("sgOverlap", sgOverlap);
         o->setProperty ("polarDetection", polarDetection);
+        o->setProperty ("scopeFollow", scopeFollow);
         o->setProperty ("relaySource", relaySource);
         o->setProperty ("listenerEnv", listenerEnv);
         return juce::var (o);
@@ -157,6 +159,7 @@ struct MeterSettings
         if (v.hasProperty ("sgOverlap"))      sgOverlap = juce::jlimit (0.0f, 0.9375f, (float) (double) v["sgOverlap"]);
         if (v.hasProperty ("overlap"))        overlap = juce::jlimit (0.0f, 0.9375f, (float) (double) v["overlap"]);
         if (v.hasProperty ("polarDetection")) polarDetection = juce::jlimit (0, 2, (int) v["polarDetection"]);
+        if (v.hasProperty ("scopeFollow"))    scopeFollow = (bool) v["scopeFollow"];
         if (v.hasProperty ("relaySource"))    relaySource = juce::jlimit (-1, 7, (int) v["relaySource"]);
         if (v.hasProperty ("listenerEnv"))    listenerEnv = juce::jlimit (0, 2, (int) v["listenerEnv"]);
     }

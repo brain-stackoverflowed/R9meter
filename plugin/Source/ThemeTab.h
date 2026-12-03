@@ -65,7 +65,7 @@ public:
         mapAdd.onClick = [this] { editMap (+1); };
         mapDel.onClick = [this] { editMap (-1); };
 
-        specStyle.addItemList ({ u8 ("스펙트럼: 선 색 그라데이션"), u8 ("스펙트럼: 컬러맵 채움") }, 1);
+        specStyle.addItemList ({ u8 ("스펙트럼: 선 색 그라데이션"), u8 ("스펙트럼: 컬러맵 채움"), u8 ("스펙트럼: Color Bars (레벨별 색)") }, 1);
         levelStyle.addItemList ({ u8 ("막대: 단색"), u8 ("막대: 컬러맵") }, 1);
         specStyle.onChange = [this] { setNum ("spectrumStyle", specStyle.getSelectedItemIndex()); };
         levelStyle.onChange = [this] { setNum ("levelStyle", levelStyle.getSelectedItemIndex()); };
@@ -408,12 +408,26 @@ private:
         }
         juce::Path fillPath (curve);
         fillPath.lineTo (sp.getRight(), sp.getBottom()); fillPath.lineTo (sp.getX(), sp.getBottom()); fillPath.closeSubPath();
-        if ((int) current["spectrumStyle"] == 1)
-            g.setGradientFill (juce::ColourGradient (mapAt (1.0f), 0, sp.getY(), mapAt (0.12f), 0, sp.getBottom(), false));
+        if ((int) current["spectrumStyle"] == 2)
+        {
+            for (int i = 0; i < 40; ++i)
+            {
+                const float x = sp.getX() + sp.getWidth() * i / 40.0f;
+                const float v = 0.75f - 0.012f * i + 0.12f * std::sin (i * 0.7f) * std::exp (-i / 25.0f);
+                g.setColour (mapAt (0.1f + 0.9f * v));
+                g.fillRect (x, sp.getBottom() - sp.getHeight() * v, sp.getWidth() / 40.0f + 0.5f, sp.getHeight() * v);
+            }
+            g.setColour (col ("line")); g.strokePath (curve, juce::PathStrokeType (1.2f));
+        }
         else
-            g.setGradientFill (juce::ColourGradient (col ("line").withAlpha (0.35f), 0, sp.getY(), col ("line").withAlpha (0.03f), 0, sp.getBottom(), false));
-        g.fillPath (fillPath);
-        g.setColour (col ("line")); g.strokePath (curve, juce::PathStrokeType (1.4f));
+        {
+            if ((int) current["spectrumStyle"] == 1)
+                g.setGradientFill (juce::ColourGradient (mapAt (1.0f), 0, sp.getY(), mapAt (0.12f), 0, sp.getBottom(), false));
+            else
+                g.setGradientFill (juce::ColourGradient (col ("line").withAlpha (0.35f), 0, sp.getY(), col ("line").withAlpha (0.03f), 0, sp.getBottom(), false));
+            g.fillPath (fillPath);
+            g.setColour (col ("line")); g.strokePath (curve, juce::PathStrokeType (1.4f));
+        }
 
         // Spectrogram (컬러맵)
         auto sg = panel (area, "Spectrogram");

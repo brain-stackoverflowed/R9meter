@@ -78,15 +78,17 @@ object Prefs {
     var specShowPeak: Boolean get() = bool("specShowPeak2", false); set(v) = setBool("specShowPeak2", v)
     var specPeakIdx: Int get() = int("specPeakIdx2", 2); set(v) = setInt("specPeakIdx2", v)
     var specRange: Int get() = int("specRange2", 2); set(v) = setInt("specRange2", v)    // 0 60 1 90 2 120 dB
-    var specSmooth: Int get() = int("specSmooth", 2); set(v) = setInt("specSmooth", v)   // 0 없음 1 1/12 2 1/6 3 1/3 옥타브
-    /** 에너지 집중 표시: 0 끔 1 약하게(+9 dB) 2 보통(+6 dB) 3 강하게(+4 dB) */
-    var specEnergyLevel: Int get() = int("specEnergyLevel", 1); set(v) = setInt("specEnergyLevel", v)
-    /** 기준 기울기: 0 −3 dB/oct (핑크) 1 −4.5 dB/oct (일반 믹스) 2 −6 dB/oct */
-    var specTilt: Int get() = int("specTilt", 1); set(v) = setInt("specTilt", v)
-    /** 평균 시간: 0 1초 1 3초 2 10초 */
-    var specEnergySec: Int get() = int("specEnergySec", 1); set(v) = setInt("specEnergySec", v)
-    var specEnergyRef: Boolean get() = bool("specEnergyRef", false); set(v) = setBool("specEnergyRef", v)
+    var specSmooth: Int get() = int("specSmooth2", 0); set(v) = setInt("specSmooth2", v) // 0 없음 1 1/12 2 1/6 3 1/3 옥타브
+    /** 표시 기울기 (Pro-Q 기본 4.5 dB/oct, 1 kHz 기준): 0 끔 1 3 2 4.5 3 6 */
+    var specTiltDisp: Int get() = int("specTiltDisp", 2); set(v) = setInt("specTiltDisp", v)
+    /** −1 테마 따라 · 0 선+그라데이션 · 1 컬러맵 채움 · 2 Color Bars (레벨별 색 막대, MiniMeters) */
+    var specStyle: Int get() = int("specStyle", -1); set(v) = setInt("specStyle", v)
     var specWaterfall: Boolean get() = bool("specWaterfall", true); set(v) = setBool("specWaterfall", v)
+    /** 레조넌스 표시: 0 끔 1 약하게(+8 dB) 2 보통(+6 dB) 3 강하게(+4 dB) */
+    var resLevel: Int get() = int("resLevel", 2); set(v) = setInt("resLevel", v)
+    /** 레조넌스 평균 시간: 0 0.5 s 1 1 s 2 3 s */
+    var resSec: Int get() = int("resSec", 1); set(v) = setInt("resSec", v)
+    var resRef: Boolean get() = bool("resRef", false); set(v) = setBool("resRef", v)
 
     // Spectrogram (표시)
     var sgMode: Int get() = int("sgMode2", 0); set(v) = setInt("sgMode2", v)       // 0 2D 1 3D
@@ -102,6 +104,24 @@ object Prefs {
 
     // Sound Field (표시)
     var sfMode: Int get() = int("sfMode", 0); set(v) = setInt("sfMode", v)       // 0 Polar Sample 1 Polar Level 2 Lissajous
+    var sfColor: Int get() = int("sfColor", 0); set(v) = setInt("sfColor", v)    // 0 Static 1 RGB(주파수 균형) 2 Multi-Band(저/중/고 겹침)
+    var sfCorr: Int get() = int("sfCorr", 0); set(v) = setInt("sfCorr", v)       // 0 Single-Band 1 Multi-Band
+
+    // VU
+    var vuChannels: Int get() = int("vuChannels", 0); set(v) = setInt("vuChannels", v) // 0 L+R 1 M+S 2 L 3 R 4 M 5 S
+    var vuCal: Int get() = int("vuCal", -18); set(v) = setInt("vuCal", v)              // 0 VU = 몇 dBFS (RMS)
+    var vuStyle: Int get() = int("vuStyle", 0); set(v) = setInt("vuStyle", v)          // 0 Style 1 (어두운 판) 1 Style 2 (밝은 판)
+    var vuPeakDb: Int get() = int("vuPeakDb", -6); set(v) = setInt("vuPeakDb", v)      // Peak 램프 기준 (dBFS 샘플 피크)
+
+    // Waveform
+    var wfChannels: Int get() = int("wfChannels", 0); set(v) = setInt("wfChannels", v) // 0 L/R 1 M/S 2 L 3 R 4 M 5 S
+    var wfColor: Int get() = int("wfColor", 1); set(v) = setInt("wfColor", v)          // 0 Static 1 Multi-Band 2 Color Map
+    var wfSpeed: Int get() = int("wfSpeed", 1); set(v) = setInt("wfSpeed", v)          // 0 Fast 1 Medium 2 Slow 3 Very Slow
+    var wfLoop: Boolean get() = bool("wfLoop", false); set(v) = setBool("wfLoop", v)   // true = 고정 화면에 덮어쓰기
+
+    // Oscilloscope
+    var oscCycle: Int get() = int("oscCycle", 0); set(v) = setInt("oscCycle", v)       // 0 Multi 1 Single (2주기)
+    var oscAutoGain: Boolean get() = bool("oscAutoGain", true); set(v) = setBool("oscAutoGain", v)
 
     // 테마
     var theme: String get() = sp.getString("theme", "Insight") ?: "Insight"; set(v) { sp.edit().putString("theme", v).apply(); version++ }
@@ -296,6 +316,34 @@ class Tooltip(private val d: Float) {
         c.drawRoundRect(r, 6f * d, 6f * d, bg)
         c.drawRoundRect(r, 6f * d, 6f * d, border)
         c.drawText(s, bx + 8f * d, by + th / 2 + text.textSize * 0.35f, text)
+    }
+}
+
+/**
+ * MiniMeters식 주파수 색: 저역 = 빨강, 중역 = 초록, 고역 = 파랑. 고르게 섞이면 흰색에 가까움.
+ * 음악은 고역 에너지가 낮으므로 대역별 가중치로 균형을 맞춤.
+ */
+object BandColor {
+    private val W = floatArrayOf(1.0f, 1.6f, 3.2f)
+    /** 대역 전력(선형 제곱 값) → 색 */
+    fun fromPower(lo: Float, mid: Float, hi: Float): Int {
+        val a = lo * W[0]; val b = mid * W[1]; val c = hi * W[2]
+        val m = maxOf(a, b, c)
+        if (m <= 1e-14f) return 0xFF808080.toInt()
+        val r = kotlin.math.sqrt(a / m); val g = kotlin.math.sqrt(b / m); val bl = kotlin.math.sqrt(c / m)
+        val lift = minOf(r, g, bl) * 0.35f + 0.12f   // 파스텔 느낌
+        fun ch(x: Float) = ((x * (1f - lift) + lift) * 255f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(bl)
+    }
+    fun fromRms(lo: Float, mid: Float, hi: Float) = fromPower(lo * lo, mid * mid, hi * hi)
+    /** 파형 열의 밴드 바이트(0..255 = −96..0 dB) → 색 */
+    private val POW = FloatArray(256) { b -> Math.pow(10.0, ((b * 96.0 / 255.0) - 96.0) / 10.0).toFloat() }
+    fun fromBytes(lo: Int, mid: Int, hi: Int) = fromPower(POW[lo], POW[mid], POW[hi])
+    /** 스펙트럼 무게중심 0(저역)..1(고역) — Color Map 모드용 */
+    fun centroid(lo: Int, mid: Int, hi: Int): Float {
+        val a = POW[lo] * W[0]; val b = POW[mid] * W[1]; val c = POW[hi] * W[2]
+        val s = a + b + c
+        return if (s <= 1e-14f) 0f else (b * 0.5f + c) / s
     }
 }
 

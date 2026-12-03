@@ -5,7 +5,7 @@ namespace msg
     // PC → R9
     constexpr int hello = 0x01, levels = 0x02, loudness = 0x03, state = 0x04, historyReset = 0x05;
     constexpr int spectrum = 0x06, spectrogram = 0x07, soundField = 0x08, layout = 0x09;
-    constexpr int intelligibility = 0x0A, relaySources = 0x0B, themes = 0x0C;
+    constexpr int intelligibility = 0x0A, relaySources = 0x0B, themes = 0x0C, scope = 0x0D, bandPoints = 0x0E;
     // R9 → PC
     constexpr int setState = 0x81, command = 0x82;
 }
@@ -22,6 +22,7 @@ MeterService::MeterService (AudioFifo& f)
     spectrum.prepare (48000.0);
     sgram.prepare (48000.0);
     soundField.prepare (48000.0);
+    scope.prepare (48000.0);
     intel.prepare (48000.0);
     layouts = Layouts::defaults();
     startThread (juce::Thread::Priority::normal);
@@ -176,6 +177,7 @@ void MeterService::processAudio()
             spectrum.prepare (sr);
             sgram.prepare (sr);
             soundField.prepare (sr);
+            scope.prepare (sr);
             intel.prepare (sr);
             didReset = true;
         }
@@ -244,6 +246,7 @@ void MeterService::processAudio()
         spectrum.process (mono.data(), n);
         sgram.process (mono.data(), n);
         soundField.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
+        scope.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         lastAudioMs = juce::Time::getMillisecondCounterHiRes();
     }
 
@@ -326,6 +329,7 @@ bool MeterService::ensureConnected()
     sendState();
     layoutsDirty = true;
     themesDirty = true;
+    panelMask = pAll; // 예전 앱 호환: R9이 "panels"를 보내면 줄임
     lastRelayVersion = -1;
     sendMessage (msg::historyReset, nullptr, 0, true);
     historySent = 0;
@@ -359,13 +363,17 @@ void MeterService::handleNetwork()
     // Levels 30 Hz, Spectrum / Sound Field 20 Hz, Spectrogram 최대 20 Hz
     ++frameCounter;
     if ((frameCounter & 1) == 0)
+    {
         sendLevels();
+        if (socket != nullptr && (panelMask.load() & pScope) != 0) sendScope();
+        else scope.takeColumns (waveCols); // 안 보내도 쌓이지 않게 비움
+    }
     if (socket == nullptr) return;
 
     spectrum.takeNewFrame();
     const bool newFft = sgram.takeNewFrame();
     const auto nowMs = juce::Time::getMillisecondCounterHiRes();
-    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 38.0)
+    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 38.0 && (panelMask.load() & pSpectrogram) != 0)
     {
         lastSpectrogramMs = nowMs;
         sendSpectrogram();
@@ -374,8 +382,11 @@ void MeterService::handleNetwork()
 
     if (frameCounter % 3 == 0)
     {
-        sendSpectrum();
-        sendSoundField();
+        const int mask = panelMask.load();
+        if (mask & pSpectrum) sendSpectrum();
+        if (socket != nullptr && (mask & pSoundField)) sendSoundField();
+        if (socket != nullptr && (mask & pBandPoints)) sendBandPoints();
+        else scope.takeBandPoints (bandPts, 0);
     }
     if (socket == nullptr) return;
 
@@ -420,7 +431,7 @@ void MeterService::sendSpectrum()
     out.writeByte ((char) s.spectrumType);
     if (s.spectrumType == 0)
     {
-        spectrum.linearSpectrum (256, fMin, fMax, scratch);
+        spectrum.linearSpectrum (512, fMin, fMax, scratch);
         out.writeShort ((short) scratch.size());
         out.writeFloat (fMin);
         out.writeFloat (fMax);
@@ -448,6 +459,47 @@ void MeterService::sendSpectrogram()
     for (float v : scratch) // -120..0 dB → 0..255
         out.writeByte ((char) (juce::uint8) juce::jlimit (0, 255, (int) std::lround ((v + 120.0f) * 255.0f / 120.0f)));
     sendMessage (msg::spectrogram, out.getData(), out.getDataSize(), false);
+}
+
+// 0x0D SCOPE (30 Hz): VU · 피크 · 3밴드 · 대역 상관도 · 파형 열 · 오실로스코프
+void MeterService::sendScope()
+{
+    juce::MemoryOutputStream out (4096);
+    out.writeByte (1);
+    for (int c = 0; c < 4; ++c) out.writeFloat (scope.vu (c));
+    for (int c = 0; c < 4; ++c) out.writeFloat (scope.takePeak (c));
+    for (int b = 0; b < 3; ++b) out.writeFloat (scope.bandRms (b));
+    for (int b = 0; b < 3; ++b) out.writeFloat (scope.bandCorrelation (b));
+    scope.takeColumns (waveCols);
+    const int nc = juce::jmin ((int) waveCols.size(), 2000);
+    out.writeShort ((short) nc);
+    for (int i = (int) waveCols.size() - nc; i < (int) waveCols.size(); ++i)
+    {
+        out.write (waveCols[(size_t) i].mm, 8);
+        out.write (waveCols[(size_t) i].band, 3);
+    }
+    const int period = scope.scope (scopeBuf, getSettings().scopeFollow);
+    float peakAbs = 1e-6f;
+    for (float v : scopeBuf) peakAbs = juce::jmax (peakAbs, std::abs (v));
+    out.writeFloat (peakAbs);
+    out.writeInt (period);
+    out.writeShort ((short) scopeBuf.size());
+    for (float v : scopeBuf) out.writeByte ((char) juce::jlimit (-127, 127, (int) std::lround (v / peakAbs * 127.0f)));
+    out.writeFloat ((float) scope.getSampleRate());
+    sendMessage (msg::scope, out.getData(), out.getDataSize(), false);
+}
+
+// 0x0E 대역별 Sound Field 점 (20 Hz): 저/중/고역 각각 l,r (16384 = 1.0)
+void MeterService::sendBandPoints()
+{
+    scope.takeBandPoints (bandPts, 160);
+    juce::MemoryOutputStream out (4096);
+    for (auto& v : bandPts)
+    {
+        out.writeShort ((short) (v.size() / 2));
+        for (float x : v) out.writeShort ((short) juce::jlimit (-32767, 32767, (int) std::lround (x * 16384.0f)));
+    }
+    sendMessage (msg::bandPoints, out.getData(), out.getDataSize(), false);
 }
 
 void MeterService::sendSoundField()
@@ -652,6 +704,21 @@ void MeterService::handleMessage (int type, const juce::MemoryBlock& payload)
         if (cmd == "reset")       requestReset();
         else if (cmd == "pause")  setPaused (true);
         else if (cmd == "resume") setPaused (false);
+        else if (cmd == "panels")
+        {
+            int mask = 0;
+            if (auto* ids = json["ids"].getArray())
+                for (auto& v : *ids)
+                {
+                    const auto id = v.toString();
+                    if (id == "spectrum") mask |= pSpectrum;
+                    else if (id == "spectrogram") mask |= pSpectrogram;
+                    else if (id == "soundfield") mask |= pSoundField;
+                    else if (id == "bandpoints") mask |= pBandPoints;
+                    else if (id == "vu" || id == "waveform" || id == "oscilloscope" || id == "scope") mask |= pScope;
+                }
+            panelMask = mask;
+        }
         stateDirty = true;
     }
 }

@@ -53,6 +53,41 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
     private var lastSeq = -1L
     private var fading = 0
 
+    private val bandBuf = FloatArray(4096)
+    private val bandPaints = arrayOf(0xFFFF5A4E.toInt(), 0xFF7CE38B.toInt(), 0xFF5AA9FF.toInt()).map {
+        Paints.stroke(it, 1.6f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
+    }
+    private val corrS3 = Array(3) { Smoother(0.1f) }
+    private val bandMarkColors = intArrayOf(0xFFFF5A4E.toInt(), 0xFF7CE38B.toInt(), 0xFF5AA9FF.toInt())
+    private val diamond = android.graphics.Path()
+
+    /** L/R 점들을 비트맵에 찍음 (Polar Sample: 반원, Lissajous: 사각형) */
+    private fun plotPoints(src: FloatArray, n: Int, mode: Int, paint: Paint) {
+        var nd = 0; var nc = 0
+        for (k in 0 until n) {
+            val l = src[2 * k]; val rr = src[2 * k + 1]
+            var x = (rr - l) * 0.70710678f
+            var y = (l + rr) * 0.70710678f
+            val mag = sqrt(x * x + y * y)
+            if (mag < 1e-5f) continue
+            val s = sqrt(min(mag, 1f)) / mag // 작은 신호도 보이게 (각도는 유지)
+            x *= s; y *= s
+            val clipped = kotlin.math.abs(l) > 1f || kotlin.math.abs(rr) > 1f
+            val px: Float; val py: Float
+            if (mode == 0) { // Polar Sample: 아래 반은 위로 접음
+                if (y < 0) { x = -x; y = -y }
+                px = (x * 0.5f + 0.5f) * bmpW; py = bmpH - y * bmpH
+            } else { // Lissajous
+                px = (x * 0.5f + 0.5f) * bmpW; py = (0.5f - y * 0.5f) * bmpH
+            }
+            if (clipped) { if (nc + 2 <= clipBuf.size) { clipBuf[nc++] = px; clipBuf[nc++] = py } }
+            else if (nd + 2 <= dotBuf.size) { dotBuf[nd++] = px; dotBuf[nd++] = py }
+        }
+        // 점 수백 개를 한 번의 호출로 (개별 drawRect보다 훨씬 가벼움)
+        if (nd > 0) bc.drawPoints(dotBuf, 0, nd, paint)
+        if (nc > 0) bc.drawPoints(clipBuf, 0, nc, clipPaint)
+    }
+
     override fun showOptions() = onOptions()
     override fun needsRedraw() = MeterModel.soundField.seq != lastSeq || fading > 0 || layoutOrPrefsChanged()
 
@@ -91,35 +126,27 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         fading = if (n > 0) 90 else max(0, fading - 1)
 
         if (mode != 1) {
-            var nd = 0; var nc = 0
-            for (k in 0 until n) {
-                val l = pts[2 * k]; val rr = pts[2 * k + 1]
-                var x = (rr - l) * 0.70710678f
-                var y = (l + rr) * 0.70710678f
-                val mag = sqrt(x * x + y * y)
-                if (mag < 1e-5f) continue
-                val s = sqrt(min(mag, 1f)) / mag // 작은 신호도 보이게 (각도는 유지)
-                x *= s; y *= s
-                val clipped = kotlin.math.abs(l) > 1f || kotlin.math.abs(rr) > 1f
-                val px: Float; val py: Float
-                if (mode == 0) { // Polar Sample: 아래 반은 위로 접음
-                    if (y < 0) { x = -x; y = -y }
-                    px = (x * 0.5f + 0.5f) * bmpW; py = bmpH - y * bmpH
-                } else { // Lissajous
-                    px = (x * 0.5f + 0.5f) * bmpW; py = (0.5f - y * 0.5f) * bmpH
+            val sc = MeterModel.scope
+            when (Prefs.sfColor) {
+                2 -> { // Multi-Band: 저/중/고역 점을 각각 빨강/초록/파랑으로 겹쳐 그림
+                    for (b in 0 until 3) {
+                        val nb = sc.takeBand(b, bandBuf)
+                        plotPoints(bandBuf, nb, mode, bandPaints[b])
+                        if (nb > 0) fading = 90
+                    }
                 }
-                if (clipped) { if (nc + 2 <= clipBuf.size) { clipBuf[nc++] = px; clipBuf[nc++] = py } }
-                else if (nd + 2 <= dotBuf.size) { dotBuf[nd++] = px; dotBuf[nd++] = py }
+                1 -> { // RGB: 지금 소리의 주파수 균형 색
+                    dotPaint.color = BandColor.fromRms(sc.bands[0], sc.bands[1], sc.bands[2])
+                    plotPoints(pts, n, mode, dotPaint)
+                }
+                else -> { dotPaint.color = Col.LINE; plotPoints(pts, n, mode, dotPaint) }
             }
-            // 점 수백 개를 한 번의 호출로 (개별 drawRect보다 훨씬 가벼움)
-            if (nd > 0) bc.drawPoints(dotBuf, 0, nd, dotPaint)
-            if (nc > 0) bc.drawPoints(clipBuf, 0, nc, clipPaint)
         }
 
         c.drawColor(Col.PANEL)
         val pad = 10f * d
         val pillH = 30f * d
-        val meterW = 30f * d
+        val meterW = (if (Prefs.sfCorr == 1) 52f else 30f) * d
         val areaL = pad + 6f * d
         val areaR = width - pad - meterW
         val areaT = pad
@@ -140,6 +167,11 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
 
         if (mode == 2) {
             c.drawRect(plot, frame)
+            // 다이아몬드 = 풀스케일 경계 (MiniMeters Stereometer와 같은 모양)
+            diamond.reset()
+            diamond.moveTo(plot.centerX(), plot.top); diamond.lineTo(plot.right, plot.centerY())
+            diamond.lineTo(plot.centerX(), plot.bottom); diamond.lineTo(plot.left, plot.centerY()); diamond.close()
+            c.drawPath(diamond, safe)
             c.drawLine(plot.centerX(), plot.top, plot.centerX(), plot.bottom, safe)
             c.drawLine(plot.left, plot.centerY(), plot.right, plot.centerY(), safe)
             c.drawBitmap(bmp, null, plot, bmpPaint)
@@ -182,15 +214,27 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
 
         // 상관도 (오른쪽 세로 막대)
         corrS.step(sf.correlation, dt)
-        val mx = width - pad - meterW / 2
+        val mx = width - pad - 15f * d
         val mTop = areaT + 8f * d; val mBot = areaB
         c.drawLine(mx, mTop, mx, mBot, frame)
         c.drawText("+1", mx + 5f * d, mTop + label.textSize * 0.4f, label)
         c.drawText("0", mx + 5f * d, (mTop + mBot) / 2 + label.textSize * 0.35f, label)
         c.drawText("−1", mx + 5f * d, mBot + label.textSize * 0.35f, label)
-        val corrY = mTop + (1f - (corrS.value.coerceIn(-1f, 1f) + 1f) / 2f) * (mBot - mTop)
+        fun corrY(v: Float) = mTop + (1f - (v.coerceIn(-1f, 1f) + 1f) / 2f) * (mBot - mTop)
+        val cyAll = corrY(corrS.value)
         marker.color = if (corrS.value < 0f) Col.RED else Col.GREEN
-        c.drawRect(mx - 4f * d, corrY - 2.5f * d, mx + 1f * d, corrY + 2.5f * d, marker)
+        c.drawRect(mx - 4f * d, cyAll - 2.5f * d, mx + 1f * d, cyAll + 2.5f * d, marker)
+        if (Prefs.sfCorr == 1) { // Multi-Band: 저/중/고역 상관도 (빨강/초록/파랑)
+            val bc3 = MeterModel.scope.bandCorr
+            for (b in 0 until 3) {
+                corrS3[b].step(bc3[b], dt)
+                val x = mx - 8f * d - (2 - b) * 6f * d
+                c.drawLine(x, mTop, x, mBot, frame)
+                val yy = corrY(corrS3[b].value)
+                marker.color = bandMarkColors[b]
+                c.drawRect(x - 2.5f * d, yy - 2f * d, x + 2.5f * d, yy + 2f * d, marker)
+            }
+        }
         marker.color = Col.GREEN
 
         // 모드 버튼

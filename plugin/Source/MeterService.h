@@ -4,6 +4,7 @@
 #include "MeterSettings.h"
 #include "Layouts.h"
 #include "../../engine/Analyzers.h"
+#include "../../engine/Scope.h"
 #include "../../engine/Intelligibility.h"
 #include "RelayRegistry.h"
 
@@ -76,6 +77,8 @@ private:
     void sendSoundField();
     void sendLayouts();
     void sendThemes();
+    void sendScope();
+    void sendBandPoints();
     void sendIntelligibility();
     void sendRelaySources();
     void applyAnalyzerSettings (const MeterSettings&);
@@ -87,6 +90,12 @@ private:
     std::vector<float> mono;
     r9::SpectrumAnalyzer spectrum, sgram;
     r9::SoundFieldAnalyzer soundField;
+    r9::ScopeAnalyzer scope;
+    std::vector<r9::WaveColumn> waveCols;
+    std::vector<float> scopeBuf, bandPts[3];
+    // R9 화면에 있는 패널만 보냄 (R9 수신·발열 부담 감소). 새 연결은 전부 켬
+    enum PanelBits { pSpectrum = 1, pSpectrogram = 2, pSoundField = 4, pScope = 8, pBandPoints = 16, pAll = 31 };
+    std::atomic<int> panelMask { pAll };
     juce::String analyzerConfigKey;
     int frameCounter = 0;
     double lastSpectrogramMs = 0;

@@ -282,11 +282,12 @@ fun Activity.showSpectrumOptions(server: MeterServer) {
     col.addView(sectionLabel("표시"))
     choice(col, "dB Range (오른쪽 위 버튼과 같음)", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
     choice(col, "Smoothing", listOf("없음", "1/12 oct", "1/6 oct", "1/3 oct"), Prefs.specSmooth) { Prefs.specSmooth = it }
-    col.addView(sectionLabel("에너지 집중 (빨간 띠)\n장기 평균을 기울기 기준선에 맞춰 평평하게 만든 뒤, 전체 평균보다 임계값 이상 솟은 대역(1/6 옥타브 이상)을 표시합니다."))
-    choice(col, "감도", listOf("끔", "약하게 (+9 dB)", "보통 (+6 dB)", "강하게 (+4 dB)"), Prefs.specEnergyLevel) { Prefs.specEnergyLevel = it }
-    choice(col, "기준 기울기", listOf("−3 dB/oct (핑크 노이즈)", "−4.5 dB/oct (일반 믹스)", "−6 dB/oct (어두운 곡)"), Prefs.specTilt) { Prefs.specTilt = it }
-    choice(col, "평균 시간", listOf("1 s", "3 s", "10 s"), Prefs.specEnergySec) { Prefs.specEnergySec = it }
-    check(col, "기준선 표시 (장기 평균 곡선 + 빨간 점선 임계선)", Prefs.specEnergyRef) { Prefs.specEnergyRef = it }
+    choice(col, "Tilt (1 kHz 기준, Pro-Q 기본 4.5)", listOf("0 dB/oct", "3 dB/oct", "4.5 dB/oct", "6 dB/oct"), Prefs.specTiltDisp) { Prefs.specTiltDisp = it }
+    choice(col, "Style", listOf("테마 따라", "선 + 그라데이션", "컬러맵 채움", "Color Bars (레벨별 색)"), Prefs.specStyle + 1) { Prefs.specStyle = it - 1 }
+    col.addView(sectionLabel("레조넌스 (빨간 띠)\n장기 평균이 주변 1옥타브 평균보다 임계값 이상 튀어나온 좁은 피크를 표시합니다."))
+    choice(col, "감도", listOf("끔", "약하게 (+8 dB)", "보통 (+6 dB)", "강하게 (+4 dB)"), Prefs.resLevel) { Prefs.resLevel = it }
+    choice(col, "평균 시간", listOf("0.5 s", "1 s", "3 s"), Prefs.resSec) { Prefs.resSec = it }
+    check(col, "기준선 표시 (평균 곡선 + 빨간 점선 = 임계선)", Prefs.resRef) { Prefs.resRef = it }
     check(col, "워터폴 히스토리 (패널이 충분히 높을 때)", Prefs.specWaterfall) { Prefs.specWaterfall = it }
     dialog("Spectrum", col)
 }
@@ -320,8 +321,41 @@ fun Activity.showSoundFieldOptions(server: MeterServer) {
     choice(col, "Polar Level Detection", listOf("Peak", "RMS", "Envelope"), MeterModel.state.polarDetection) {
         server.sendState(JSONObject().put("polarDetection", it))
     }
-    col.addView(sectionLabel("미터를 탭하면 잔상이 지워집니다. 클립된 샘플은 빨간 점."))
+    choice(col, "Color Mode", listOf("Static", "RGB (주파수 균형: 저역 빨강 · 중역 초록 · 고역 파랑)", "Multi-Band (저/중/고역 겹쳐 그리기)"), Prefs.sfColor) { Prefs.sfColor = it }
+    choice(col, "Correlation Meter", listOf("Single-Band", "Multi-Band (저/중/고역 따로)"), Prefs.sfCorr) { Prefs.sfCorr = it }
+    col.addView(sectionLabel("미터를 탭하면 잔상이 지워집니다. 클립된 샘플은 빨간 점.\n대역 경계: 200 Hz / 3 kHz"))
     dialog("Sound Field", col)
+}
+
+fun Activity.showVuOptions() {
+    val col = column()
+    choice(col, "Channels", listOf("L + R", "M + S", "L", "R", "Mid", "Side"), Prefs.vuChannels) { Prefs.vuChannels = it }
+    choice(col, "Style", listOf("Style 1 (어두운 판)", "Style 2 (밝은 판)"), Prefs.vuStyle) { Prefs.vuStyle = it }
+    val cals = listOf(-24, -22, -20, -18, -16, -14, -12, -10, -8)
+    choice(col, "Cal (0 VU = dBFS RMS)", cals.map { "${Fmt.neg(it)} dBFS" }, cals.indexOf(Prefs.vuCal).let { if (it < 0) 3 else it }) { Prefs.vuCal = cals[it] }
+    val pk = listOf(-12, -9, -6, -3, -1)
+    choice(col, "Peak 램프 (샘플 피크 기준)", pk.map { "${Fmt.neg(it)} dBFS" }, pk.indexOf(Prefs.vuPeakDb).let { if (it < 0) 2 else it }) { Prefs.vuPeakDb = pk[it] }
+    col.addView(sectionLabel("바늘: 표준 VU 응답 (300 ms에 99 %) · Clip 램프: 0 dBFS"))
+    dialog("VU", col)
+}
+
+fun Activity.showWaveformOptions() {
+    val col = column()
+    choice(col, "Channels", listOf("L / R (두 줄)", "M / S (두 줄)", "L", "R", "Mid", "Side"), Prefs.wfChannels) { Prefs.wfChannels = it }
+    choice(col, "Color Mode", listOf("Static", "Multi-Band (저역 빨강 · 중역 초록 · 고역 파랑)", "Color Map (주파수 → 테마 컬러맵)"), Prefs.wfColor) { Prefs.wfColor = it }
+    choice(col, "Speed", listOf("Fast (약 3초)", "Medium (약 6초)", "Slow (약 13초)", "Very Slow (약 26초)"), Prefs.wfSpeed) { Prefs.wfSpeed = it }
+    check(col, "Loop (스크롤 대신 고정 화면에 덮어쓰기)", Prefs.wfLoop) { Prefs.wfLoop = it }
+    dialog("Waveform", col)
+}
+
+fun Activity.showOscilloscopeOptions(server: MeterServer) {
+    val col = column()
+    check(col, "Follow Pitch (주기를 추적해 파형을 멈춰 보이게)", MeterModel.state.scopeFollow) {
+        server.sendState(JSONObject().put("scopeFollow", it))
+    }
+    choice(col, "Cycle", listOf("Multi (약 85 ms)", "Single (2주기)"), Prefs.oscCycle) { Prefs.oscCycle = it }
+    check(col, "Auto Gain", Prefs.oscAutoGain) { Prefs.oscAutoGain = it }
+    dialog("Oscilloscope", col)
 }
 
 /** 앱 설정 (헤더 ⚙): 성능 */
