@@ -1,0 +1,84 @@
+#pragma once
+#include <juce_core/juce_core.h>
+#include "AudioFifo.h"
+#include "MeterSettings.h"
+
+// 분석 + 네트워크 스레드.
+//  - FIFO에서 오디오를 꺼내 LoudnessEngine으로 측정
+//  - R9 앱(TCP 서버)에 접속해 결과를 보내고, R9에서 오는 설정/명령을 받음
+//  프로토콜은 docs/PROTOCOL.md 참고.
+class MeterService : private juce::Thread
+{
+public:
+    static constexpr int defaultPort = 7777;
+
+    explicit MeterService (AudioFifo&);
+    ~MeterService() override;
+
+    // ---- 아무 스레드에서나 호출 가능 ----
+    void prepare (double sampleRate, int numChannels);
+    void setTarget (const juce::String& host, int port);
+    juce::String getHost() const;
+    int getPort() const;
+
+    enum class Status { idle, connecting, connected };
+    Status getStatus() const noexcept { return status.load(); }
+
+    MeterSettings getSettings() const;
+    void updateSettings (const juce::var& partial); // MeterSettings::applyVar 형식
+    void replaceSettings (const MeterSettings&);
+
+    void requestReset() noexcept { resetRequested = true; }
+    void setPaused (bool p) noexcept { paused = p; stateDirty = true; }
+    bool isPaused() const noexcept { return paused.load(); }
+
+    r9::LoudnessSnapshot getSnapshot() const;
+    std::vector<r9::HistoryPoint> copyHistory() const;
+
+    // 오디오 스레드에서 갱신 (트랜스포트)
+    std::atomic<bool> transportMeasuring { true };
+    std::atomic<int> playStartCounter { 0 };
+
+private:
+    void run() override;
+    void processAudio();
+    void handleNetwork();
+    bool ensureConnected();
+    void closeSocket();
+    void readIncoming();
+    void handleMessage (int type, const juce::MemoryBlock& payload);
+
+    bool sendMessage (int type, const void* data, size_t size, bool mustSend);
+    bool sendJson (int type, const juce::var& v);
+    void sendHello();
+    void sendState();
+    bool sendLoudness();
+    void sendLevels();
+
+    AudioFifo& fifo;
+    r9::LoudnessEngine engine;
+    mutable juce::CriticalSection engineLock;   // engine + snapshot/히스토리 복사 보호
+    std::vector<std::vector<float>> planar;
+
+    std::atomic<double> pendingSampleRate { 0.0 };
+    std::atomic<int> pendingChannels { 2 };
+
+    mutable juce::CriticalSection settingsLock;
+    MeterSettings settings;
+    std::atomic<bool> settingsDirty { true }, stateDirty { true };
+    std::atomic<bool> resetRequested { false }, paused { false };
+    int lastPlayStartCounter = 0;
+    double lastAudioMs = 0;
+
+    mutable juce::CriticalSection targetLock;
+    juce::String host;
+    int port = defaultPort;
+    std::atomic<bool> targetChanged { true };
+    std::unique_ptr<juce::StreamingSocket> socket;
+    std::atomic<Status> status { Status::idle };
+    juce::int64 lastConnectAttemptMs = 0, lastWriteOkMs = 0;
+    size_t historySent = 0;
+    juce::MemoryBlock rxBuffer;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MeterService)
+};

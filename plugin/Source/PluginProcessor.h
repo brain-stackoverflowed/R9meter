@@ -1,0 +1,50 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "AudioFifo.h"
+#include "MeterService.h"
+
+class R9MeterProcessor : public juce::AudioProcessor
+{
+public:
+    R9MeterProcessor();
+    ~R9MeterProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    void setTarget (const juce::String& host, int port); // 전역 저장 포함
+    MeterService& getService() noexcept { return service; }
+
+    // Insight의 "Export Loudness CSV" 형식 (0.5초 간격, 절대값)
+    juce::String buildLoudnessCsv() const;
+
+private:
+    static std::unique_ptr<juce::PropertiesFile> openGlobalSettings();
+
+    AudioFifo fifo;
+    MeterService service { fifo };
+    bool wasPlaying = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (R9MeterProcessor)
+};

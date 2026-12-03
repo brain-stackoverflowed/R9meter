@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(R9Harness VERSION 0.2.0)
+set(CMAKE_CXX_STANDARD 17)
+add_subdirectory(${JUCE_DIR} juce)
+juce_add_console_app(R9Harness PRODUCT_NAME "R9Harness")
+target_sources(R9Harness PRIVATE main.cpp ../../plugin/Source/MeterService.cpp ../../engine/LoudnessEngine.cpp)
+target_compile_definitions(R9Harness PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 "JucePlugin_VersionString=\"0.2.0\"")
+target_link_libraries(R9Harness PRIVATE juce::juce_audio_basics juce::juce_core)

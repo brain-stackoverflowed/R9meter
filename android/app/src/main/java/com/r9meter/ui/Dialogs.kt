@@ -1,0 +1,206 @@
+package com.r9meter.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import com.r9meter.model.MeterModel
+import com.r9meter.net.MeterServer
+import org.json.JSONObject
+import java.util.Locale
+
+private fun Activity.dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+
+fun Activity.makeButton(text: String, onClick: () -> Unit) = TextView(this).apply {
+    this.text = text
+    setTextColor(Col.TEXT)
+    textSize = 15f
+    gravity = Gravity.CENTER
+    setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+    background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(0xFF242933.toInt()) }
+    setOnClickListener { onClick() }
+}
+
+private fun Activity.column(): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(20f), dp(12f), dp(20f), dp(12f))
+}
+
+private fun Activity.sectionLabel(text: String) = TextView(this).apply {
+    this.text = text
+    setTextColor(Col.DIM)
+    textSize = 13f
+    setPadding(0, dp(14f), 0, dp(4f))
+}
+
+private fun Activity.choice(parent: LinearLayout, label: String, options: List<String>, current: Int, onSelect: (Int) -> Unit) {
+    parent.addView(sectionLabel(label))
+    val sp = Spinner(this)
+    sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
+    sp.setSelection(current.coerceIn(0, options.size - 1))
+    sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        var first = true
+        override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+            if (first) { first = false; return }
+            onSelect(pos)
+        }
+        override fun onNothingSelected(p: AdapterView<*>?) {}
+    }
+    parent.addView(sp)
+}
+
+private fun Activity.check(parent: LinearLayout, label: String, current: Boolean, onChange: (Boolean) -> Unit) {
+    parent.addView(CheckBox(this).apply {
+        text = label
+        isChecked = current
+        setTextColor(Col.TEXT)
+        setOnCheckedChangeListener { _, b -> onChange(b) }
+    })
+}
+
+/** 값 스테퍼: [−big][−small] 값 [+small][+big] */
+private class Stepper(
+    val act: Activity, parent: LinearLayout, label: String, val unit: String,
+    var value: Float, val small: Float, val big: Float, val lo: Float, val hi: Float,
+    val onChange: (Float) -> Unit,
+) {
+    private val valueView = TextView(act)
+
+    init {
+        parent.addView(act.sectionLabel(label))
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun btn(t: String, delta: Float) = act.makeButton(t) { set(value + delta) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
+        }
+        row.addView(btn(fmtDelta(-big), -big))
+        row.addView(btn(fmtDelta(-small), -small))
+        valueView.apply {
+            setTextColor(Col.TEXT); textSize = 20f; gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f)
+        }
+        row.addView(valueView)
+        row.addView(btn(fmtDelta(small), small))
+        row.addView(btn(fmtDelta(big), big))
+        parent.addView(row)
+        refresh()
+    }
+
+    private fun fmtDelta(v: Float) = if (kotlin.math.abs(v) < 1f) String.format(Locale.US, "%+.1f", v) else String.format(Locale.US, "%+.0f", v)
+
+    fun set(v: Float) {
+        value = (Math.round(v.coerceIn(lo, hi) * 10f) / 10f)
+        refresh()
+        onChange(value)
+    }
+
+    fun update(v: Float) { value = v; refresh() }
+    private fun refresh() { valueView.text = String.format(Locale.US, "%.1f %s", value, unit) }
+}
+
+/** Targets 패널: 프리셋, Loudness/Peak 타깃, 허용오차, LRA 범위, 게이트 */
+fun Activity.showTargetsDialog(server: MeterServer) {
+    val st = MeterModel.state
+    val presets = MeterModel.presets
+    val col = column()
+
+    lateinit var loud: Stepper
+    lateinit var tol: Stepper
+    lateinit var peak: Stepper
+    lateinit var lraMin: Stepper
+    lateinit var lraMax: Stepper
+    lateinit var gateGroup: RadioGroup
+    val gateIds = mapOf("off" to 1, "program" to 2, "dialogue" to 3)
+
+    fun custom(key: String, v: Any) = server.sendState(JSONObject().put("preset", -1).put(key, v))
+
+    val names = presets.map { "${it.name}  (${fmt(it.loudnessTarget)} ${it.unit})" } + "Custom"
+    choice(col, "Loudness Standard Target Preset", names, if (st.preset in presets.indices) st.preset else presets.size) { pos ->
+        val p = presets.getOrNull(pos) ?: return@choice
+        // 프리셋 값 전체를 함께 보내서 화면도 즉시 갱신
+        server.sendState(JSONObject().put("preset", pos).put("loudnessTarget", p.loudnessTarget.toDouble())
+            .put("tolerance", p.tolerance.toDouble()).put("peakTarget", p.peakTarget.toDouble())
+            .put("lraMin", p.lraMin.toDouble()).put("lraMax", p.lraMax.toDouble()).put("gate", p.gate))
+        loud.update(p.loudnessTarget); tol.update(p.tolerance); peak.update(p.peakTarget)
+        lraMin.update(p.lraMin); lraMax.update(p.lraMax)
+        gateGroup.check(gateIds[p.gate] ?: 2)
+    }
+
+    loud = Stepper(this, col, "Loudness Target", MeterModel.unit, st.loudnessTarget, 0.1f, 1f, -70f, 0f) { custom("loudnessTarget", it.toDouble()) }
+    tol = Stepper(this, col, "Tolerance (±)", "LU", st.tolerance, 0.5f, 1f, 0f, 10f) { custom("tolerance", it.toDouble()) }
+    peak = Stepper(this, col, "Peak Target", "dBTP", st.peakTarget, 0.1f, 1f, -20f, 3f) { custom("peakTarget", it.toDouble()) }
+    lraMin = Stepper(this, col, "LRA Target — 최소", "LU", st.lraMin, 1f, 5f, 0f, 30f) { custom("lraMin", it.toDouble()) }
+    lraMax = Stepper(this, col, "LRA Target — 최대", "LU", st.lraMax, 1f, 5f, 0f, 30f) { custom("lraMax", it.toDouble()) }
+
+    col.addView(sectionLabel("Gate (Integrated 계산 방식)"))
+    gateGroup = RadioGroup(this)
+    listOf(1 to "Off — BS.1770-1 (게이트 없음)", 2 to "Program — BS.1770-2/3/4 (-10 LU 상대 게이트)",
+        3 to "Dialogue — 3차 구현 예정 (지금은 Program으로 계산)").forEach { (id, label) ->
+        gateGroup.addView(RadioButton(this).apply { this.id = id; text = label; setTextColor(Col.TEXT) })
+    }
+    gateGroup.check(gateIds[st.gate] ?: 2)
+    gateGroup.setOnCheckedChangeListener { _, id ->
+        val g = gateIds.entries.firstOrNull { it.value == id }?.key ?: return@setOnCheckedChangeListener
+        if (g != MeterModel.state.gate) custom("gate", g)
+    }
+    col.addView(gateGroup)
+
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Targets")
+        .setView(ScrollView(this).apply { addView(col) })
+        .setPositiveButton("닫기", null)
+        .show()
+}
+
+private fun fmt(v: Float) = String.format(Locale.US, "%.0f", v)
+
+fun Activity.showLoudnessOptions(server: MeterServer) {
+    val col = column()
+    choice(col, "Range", listOf("dB (linear)", "dB (non-linear)", "BS1771", "EBU +9", "EBU +18"), Prefs.loudRange) { Prefs.loudRange = it }
+    choice(col, "Scale", listOf("Absolute (LUFS)", "Relative (LU, 타깃 기준)"), Prefs.loudScale) { Prefs.loudScale = it }
+    col.addView(sectionLabel("측정"))
+    check(col, "트랜스포트 정지 중에도 측정 (DAW 밖 호스트용)", MeterModel.state.measureWhenStopped) {
+        server.sendState(JSONObject().put("measureWhenStopped", it))
+    }
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Loudness 옵션").setView(col).setPositiveButton("닫기", null).show()
+}
+
+fun Activity.showHistoryOptions() {
+    val col = column()
+    check(col, "Integrated 트레이스", Prefs.showI) { Prefs.showI = it }
+    check(col, "Short-term 트레이스", Prefs.showS) { Prefs.showS = it }
+    check(col, "Momentary 트레이스", Prefs.showM) { Prefs.showM = it }
+    col.addView(sectionLabel("핀치: 시간축 확대 · 길게 누르기: 수치 보기 · 더블탭: 확대 초기화\nCSV 내보내기는 PC 플러그인 창에서"))
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("History 옵션").setView(col).setPositiveButton("닫기", null).show()
+}
+
+fun Activity.showLevelsOptions(server: MeterServer) {
+    val col = column()
+    choice(col, "Meter Display Type", listOf("Peak + RMS", "K-System"), Prefs.levelType) { Prefs.levelType = it }
+    choice(col, "Scale (Peak + RMS)", listOf("dB (linear)", "dB (non-linear)"), Prefs.levelScale) { Prefs.levelScale = it }
+    choice(col, "Scale (K-System)", listOf("K-12", "K-14", "K-20"), Prefs.kScale) { Prefs.kScale = it }
+    check(col, "Show Peak Hold", Prefs.showPeakHold) { Prefs.showPeakHold = it }
+    choice(col, "Peak Hold Time", Prefs.peakHoldNames.toList(), Prefs.peakHoldIdx) { Prefs.peakHoldIdx = it }
+    val rmsOptions = listOf(50f, 100f, 300f, 600f, 1000f, 3000f)
+    val curRms = rmsOptions.indexOfFirst { kotlin.math.abs(it - MeterModel.state.rmsIntegrationMs) < 1f }.let { if (it < 0) 2 else it }
+    choice(col, "RMS Integration Time", rmsOptions.map { "${it.toInt()} ms" }, curRms) {
+        server.sendState(JSONObject().put("rmsIntegrationMs", rmsOptions[it].toDouble()))
+    }
+    choice(col, "Readout Type", listOf("Peak Hold", "Peak", "RMS"), Prefs.readout) { Prefs.readout = it }
+    choice(col, "Color", listOf("Green", "Blue", "Mono"), Prefs.levelColor) { Prefs.levelColor = it }
+    col.addView(sectionLabel("더블탭: 피크홀드 · 클립 표시 리셋"))
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Levels 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+}

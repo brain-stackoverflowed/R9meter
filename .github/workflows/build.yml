@@ -1,0 +1,78 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: EBU 3341/3342 + True Peak tests
+        working-directory: engine/tests
+        run: g++ -std=c++17 -O2 -I.. test_engine.cpp ../LoudnessEngine.cpp -o test && ./test
+
+  vst3-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        working-directory: plugin
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build VST3
+        working-directory: plugin
+        run: cmake --build build --config Release --target R9Meter_VST3 --parallel
+      - name: Zip VST3
+        shell: pwsh
+        run: Compress-Archive -Path "plugin/build/R9Meter_artefacts/Release/VST3/R9 Meter.vst3" -DestinationPath R9Meter-VST3-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vst3
+          path: R9Meter-VST3-Windows.zip
+
+  apk-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../R9Meter.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: R9Meter.apk
+
+  release:
+    needs: [engine-tests, vst3-windows, apk-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: R9 Meter (최신 빌드)
+          prerelease: true
+          make_latest: true
+          body: |
+            main 브랜치 최신 빌드 (${{ github.sha }})
+            - R9Meter-VST3-Windows.zip → 압축을 풀고 "R9 Meter.vst3" 폴더를 C:\Program Files\Common Files\VST3\ 에 복사
+            - R9Meter.apk → adb install -r R9Meter.apk
+          files: |
+            R9Meter-VST3-Windows.zip
+            R9Meter.apk
