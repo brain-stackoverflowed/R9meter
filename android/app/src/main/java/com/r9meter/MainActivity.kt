@@ -12,11 +12,14 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.r9meter.model.MeterModel
 import com.r9meter.net.MeterServer
 import com.r9meter.ui.Col
+import com.r9meter.ui.ComboLayout
+import com.r9meter.ui.ComboScene
 import com.r9meter.ui.HistoryView
 import com.r9meter.ui.LayoutHost
 import com.r9meter.ui.LevelsView
@@ -48,6 +51,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private lateinit var presetBtn: TextView
     private lateinit var pauseBtn: TextView
     private lateinit var holdBtn: TextView
+    private lateinit var combo: ComboScene
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastHeader = ""
     private var frameCount = 0
@@ -70,7 +74,12 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         status = TextView(this).apply { setTextColor(Col.DIM); textSize = 12f; maxLines = 1 }
         top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val prev = makeButton("◀") { switchLayout(-1) }
-        layoutName = TextView(this).apply { setTextColor(Col.TEXT); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(8f), 0, dp(8f), 0); maxLines = 1 }
+        // 가운데 이름을 누르면 패널 조합 화면
+        layoutName = TextView(this).apply {
+            setTextColor(Col.TEXT); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(8f), dp(6f), dp(8f), dp(6f)); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { openCombo() }
+        }
         val next = makeButton("▶") { switchLayout(+1) }
         top.addView(prev)
         top.addView(layoutName, LinearLayout.LayoutParams(dp(96f), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -94,7 +103,17 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             setMargins(dp(4f), 0, dp(4f), dp(4f))
         })
-        setContentView(root)
+        combo = ComboScene(this, onCombo = { ids ->
+            Prefs.combo = ids.joinToString(",")
+            applyActive()
+        }, onPreset = { i ->
+            Prefs.combo = ""
+            selectLayout(i)
+        })
+        val frame = FrameLayout(this)
+        frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(combo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(frame)
 
         // 마지막으로 받은 레이아웃 (없으면 기본값)
         loadLayouts(Prefs.layoutsJson.ifEmpty { DEFAULT_LAYOUTS })
@@ -102,13 +121,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     private fun createMeter(id: String): MeterView = when (id) {
-        "loudness" -> LoudnessView(this, false, { showTargetsDialog(server) }, { showLoudnessOptions(server) })
+        "loudness", "loudnessCompact" -> LoudnessView(this, { showTargetsDialog(server) }, { showLoudnessOptions(server) })
         "levels" -> LevelsView(this) { showLevelsOptions(server) }
         "history" -> HistoryView(this) { showHistoryOptions() }
         "spectrum" -> SpectrumView(this) { showSpectrumOptions(server) }
         "spectrogram" -> SpectrogramView(this) { showSpectrogramOptions(server) }
         "soundfield" -> SoundFieldView(this) { showSoundFieldOptions(server) }
-        else -> LoudnessView(this, true, { showTargetsDialog(server) }, { showLoudnessOptions(server) }) // loudnessCompact
+        else -> LoudnessView(this, { showTargetsDialog(server) }, { showLoudnessOptions(server) })
     }
 
     private fun loadLayouts(json: String) {
@@ -120,15 +139,44 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     private fun applyActive() {
+        val ids = ComboLayout.parse(Prefs.combo)
+        if (ids.isNotEmpty()) {
+            layoutName.text = "조합 ▾"
+            host.apply(ComboLayout.build(ids))
+            return
+        }
         val p = layouts.optJSONArray("presets")?.optJSONObject(activeLayout) ?: return
-        layoutName.text = p.optString("name", "Layout")
+        layoutName.text = p.optString("name", "Layout") + " ▾"
         host.apply(p)
+    }
+
+    private fun currentPanels(): Set<String> {
+        val ids = ComboLayout.parse(Prefs.combo)
+        if (ids.isNotEmpty()) return ids.toSet()
+        return ComboLayout.idsOf(layouts.optJSONArray("presets")?.optJSONObject(activeLayout))
+    }
+
+    private fun openCombo() {
+        combo.open(currentPanels(), layouts.optJSONArray("presets"), if (Prefs.combo.isEmpty()) activeLayout else -1)
+    }
+
+    override fun onBackPressed() {
+        if (combo.visibility == View.VISIBLE) combo.visibility = View.GONE else super.onBackPressed()
     }
 
     private fun switchLayout(delta: Int) {
         val n = layouts.optJSONArray("presets")?.length() ?: return
         if (n == 0) return
-        activeLayout = (activeLayout + delta + n) % n
+        // 조합을 보고 있었다면 ◀ ▶는 지금 프리셋부터 다시 시작
+        val wasCombo = Prefs.combo.isNotEmpty()
+        Prefs.combo = ""
+        selectLayout(if (wasCombo) activeLayout else (activeLayout + delta + n) % n)
+    }
+
+    private fun selectLayout(i: Int) {
+        val n = layouts.optJSONArray("presets")?.length() ?: return
+        if (n == 0) return
+        activeLayout = i.coerceIn(0, n - 1)
         layouts.put("active", activeLayout)
         Prefs.layoutsJson = layouts.toString()
         applyActive()
@@ -150,6 +198,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 loadLayouts(MeterModel.layoutsJson)
             }
         }
+        if (combo.visibility == View.VISIBLE) return // 조합 화면이 덮고 있으면 미터는 쉬게
         for (m in host.visibleMeters) {
             if (m.needsRedraw()) { m.frameDt = dt; m.invalidate() }
         }

@@ -21,7 +21,7 @@ static std::vector<float> sine (double sr, double f, double db, double sec, doub
 int main()
 {
     const double sr = 48000;
-    for (auto w : { WindowType::hann, WindowType::blackmanHarris, WindowType::flatTop })
+    for (auto w : { WindowType::hann, WindowType::blackman, WindowType::kaiser })
     {
         const std::string tag = " win" + std::to_string ((int) w);
         SpectrumAnalyzer s; s.prepare (sr); s.configure (8192, w, 0.75, 0);
@@ -29,7 +29,7 @@ int main()
         s.process (x.data(), (int) x.size());
         std::vector<float> lin; s.linearSpectrum (512, 20, 20000, lin);
         float mx = -200; for (float v : lin) mx = std::max (mx, v);
-        check ("linear peak of -6 dBFS 1k sine" + tag, mx, -6.0, w == WindowType::flatTop ? 0.1 : 1.6);
+        check ("linear peak of -6 dBFS 1k sine" + tag, mx, -6.0, 1.6);
         std::vector<float> c, b; s.bandSpectrum (SpectrumType::thirdOctave, c, b);
         float b1k = -200; for (size_t i = 0; i < c.size(); ++i) if (std::abs (c[i] - 1000) < 1) b1k = b[i];
         check ("1/3 oct band @1k" + tag, b1k, -6.0, 0.3);

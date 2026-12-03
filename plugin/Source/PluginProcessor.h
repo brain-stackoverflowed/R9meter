@@ -8,7 +8,7 @@ class R9MeterProcessor : public juce::AudioProcessor
 {
 public:
     R9MeterProcessor();
-    ~R9MeterProcessor() override = default;
+    ~R9MeterProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -46,6 +46,13 @@ public:
     // Insight의 "Export Loudness CSV" 형식 (0.5초 간격, 절대값)
     juce::String buildLoudnessCsv() const;
 
+    // Relay 모드 (대사 버스에 넣어 Intelligibility 소스로 사용)
+    void setRelayMode (bool on);
+    bool isRelayMode() const noexcept { return relaySlot.load() >= 0; }
+    void setRelayName (const juce::String& n);
+    juce::String getRelayName() const { const juce::ScopedLock sl (nameLock); return relayName; }
+    void updateTrackProperties (const TrackProperties& p) override;
+
 private:
     static std::unique_ptr<juce::PropertiesFile> openGlobalSettings();
 
@@ -53,6 +60,10 @@ private:
     MeterService service { fifo };
     AdbHelper adbHelper;
     juce::CriticalSection propsLock;
+    std::atomic<int> relaySlot { -1 };
+    mutable juce::CriticalSection nameLock;
+    juce::String relayName { "Dialogue" };
+    bool relayNameFromUser = false;
     bool wasPlaying = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (R9MeterProcessor)

@@ -72,10 +72,14 @@ void SpectrumAnalyzer::configure (int size, WindowType w, double ov, double avgM
             case WindowType::hann:           v = 0.5 - 0.5 * std::cos (x); break;
             case WindowType::hamming:        v = 0.54 - 0.46 * std::cos (x); break;
             case WindowType::blackman:       v = 0.42 - 0.5 * std::cos (x) + 0.08 * std::cos (2 * x); break;
-            case WindowType::blackmanHarris: v = 0.35875 - 0.48829 * std::cos (x) + 0.14128 * std::cos (2 * x) - 0.01168 * std::cos (3 * x); break;
-            case WindowType::flatTop:        v = 0.21557895 - 0.41663158 * std::cos (x) + 0.277263158 * std::cos (2 * x)
-                                                 - 0.083578947 * std::cos (3 * x) + 0.006947368 * std::cos (4 * x); break;
-            case WindowType::rectangular:    v = 1.0; break;
+            case WindowType::bartlett:       v = 1.0 - std::abs (2.0 * i / (N - 1) - 1.0); break;
+            case WindowType::kaiser:
+            {
+                auto i0 = [] (double xx) { double acc = 1, t = 1; for (int k = 1; k < 40; ++k) { t *= (xx / (2 * k)) * (xx / (2 * k)); acc += t; } return acc; };
+                const double r = 2.0 * i / (N - 1) - 1.0, beta = 8.0;
+                v = i0 (beta * std::sqrt (std::max (0.0, 1.0 - r * r))) / i0 (beta);
+                break;
+            }
         }
         window[(size_t) i] = (float) v;
     }

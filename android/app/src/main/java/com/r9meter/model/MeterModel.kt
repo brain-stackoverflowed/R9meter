@@ -29,11 +29,13 @@ data class PluginState(
     val paused: Boolean = false,
     val measuring: Boolean = true,
     val spectrumType: Int = 0,
-    val spectrumAvgMs: Float = 300f,
-    val fftSize: Int = 8192,
+    val spectrumAvgMs: Float = 0f,
+    val fftSize: Int = 4096,
     val windowType: Int = 0,
-    val overlap: Float = 0.75f,
+    val overlap: Float = 0.5f,
     val polarDetection: Int = 0,
+    val sgFftSize: Int = 4096,
+    val sgOverlap: Float = 0.75f,
 ) {
     companion object {
         fun fromJson(o: JSONObject, old: PluginState) = PluginState(
@@ -55,6 +57,8 @@ data class PluginState(
             windowType = o.optInt("windowType", old.windowType),
             overlap = o.optDouble("overlap", old.overlap.toDouble()).toFloat(),
             polarDetection = o.optInt("polarDetection", old.polarDetection),
+            sgFftSize = o.optInt("sgFftSize", old.sgFftSize),
+            sgOverlap = o.optDouble("sgOverlap", old.sgOverlap.toDouble()).toFloat(),
         )
     }
 }

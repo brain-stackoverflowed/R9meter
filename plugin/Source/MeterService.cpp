@@ -5,6 +5,7 @@ namespace msg
     // PC → R9
     constexpr int hello = 0x01, levels = 0x02, loudness = 0x03, state = 0x04, historyReset = 0x05;
     constexpr int spectrum = 0x06, spectrogram = 0x07, soundField = 0x08, layout = 0x09;
+    constexpr int intelligibility = 0x0A, relaySources = 0x0B;
     // R9 → PC
     constexpr int setState = 0x81, command = 0x82;
 }
@@ -19,7 +20,9 @@ MeterService::MeterService (AudioFifo& f)
     mono.assign (4096, 0.0f);
     engine.prepare (48000.0, 2);
     spectrum.prepare (48000.0);
+    sgram.prepare (48000.0);
     soundField.prepare (48000.0);
+    intel.prepare (48000.0);
     layouts = Layouts::defaults();
     startThread (juce::Thread::Priority::normal);
 }
@@ -96,11 +99,13 @@ juce::var MeterService::getLayouts() const
 
 void MeterService::applyAnalyzerSettings (const MeterSettings& s)
 {
-    const auto key = juce::String (s.fftSize) + "/" + juce::String (s.windowType) + "/" + juce::String (s.overlap) + "/" + juce::String (s.spectrumAvgMs);
+    const auto key = juce::String (s.fftSize) + "/" + juce::String (s.windowType) + "/" + juce::String (s.overlap) + "/" + juce::String (s.spectrumAvgMs)
+                   + "/" + juce::String (s.sgFftSize) + "/" + juce::String (s.sgOverlap);
     if (key != analyzerConfigKey)
     {
         analyzerConfigKey = key;
         spectrum.configure (s.fftSize, (r9::WindowType) s.windowType, s.overlap, s.spectrumAvgMs);
+        sgram.configure (s.sgFftSize, r9::WindowType::hann, s.sgOverlap, 0.0);
     }
     soundField.setDetection ((r9::SoundFieldAnalyzer::Detection) s.polarDetection);
 }
@@ -148,7 +153,9 @@ void MeterService::processAudio()
         {
             engine.prepare (sr, ch);
             spectrum.prepare (sr);
+            sgram.prepare (sr);
             soundField.prepare (sr);
+            intel.prepare (sr);
             didReset = true;
         }
     }
@@ -214,9 +221,26 @@ void MeterService::processAudio()
             mono[(size_t) i] = m / (float) juce::jmax (1, chs);
         }
         spectrum.process (mono.data(), n);
+        sgram.process (mono.data(), n);
         soundField.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         lastAudioMs = juce::Time::getMillisecondCounterHiRes();
     }
+
+    // Intelligibility: 선택한 Relay 슬롯의 대사 오디오를 가져와 분석
+    const int slot = s.relaySource;
+    if (slot != consumedSlot)
+    {
+        RelayRegistry::get().releaseConsumer (consumedSlot, consumerId);
+        consumedSlot = slot;
+        intel.reset();
+    }
+    if (slot >= 0 && ! relayMode.load())
+        for (;;)
+        {
+            const int got = RelayRegistry::get().pop (slot, consumerId, dialogueBuf.data(), (int) dialogueBuf.size());
+            if (got <= 0) break;
+            intel.processSpeech (dialogueBuf.data(), got);
+        }
 }
 
 // ------------------------------------------------------------------ network
@@ -243,6 +267,11 @@ bool MeterService::ensureConnected()
     }
     if (targetChanged.exchange (false))
         closeSocket();
+    if (relayMode.load())
+    {
+        status = Status::idle;
+        return false;
+    }
 
     if (socket != nullptr && socket->isConnected())
         return true;
@@ -275,6 +304,7 @@ bool MeterService::ensureConnected()
     sendHello();
     sendState();
     layoutsDirty = true;
+    lastRelayVersion = -1;
     sendMessage (msg::historyReset, nullptr, 0, true);
     historySent = 0;
     return socket != nullptr;
@@ -306,9 +336,10 @@ void MeterService::handleNetwork()
         sendLevels();
     if (socket == nullptr) return;
 
-    const bool newFft = spectrum.takeNewFrame();
+    spectrum.takeNewFrame();
+    const bool newFft = sgram.takeNewFrame();
     const auto nowMs = juce::Time::getMillisecondCounterHiRes();
-    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 48.0)
+    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 38.0)
     {
         lastSpectrogramMs = nowMs;
         sendSpectrogram();
@@ -320,6 +351,29 @@ void MeterService::handleNetwork()
         sendSpectrum();
         sendSoundField();
     }
+    if (socket == nullptr) return;
+
+}
+
+void MeterService::sendIntelligibility()
+{
+    const auto s = getSettings();
+    r9::IntelligibilityAnalyzer::Result r;
+    if (s.relaySource >= 0)
+        r = intel.compute (s.listenerEnv);
+    juce::MemoryOutputStream out (32);
+    out.writeByte ((char) (r.valid ? 1 : 0));
+    out.writeFloat (r.sii);
+    out.writeFloat (r.sourcePhon);
+    out.writeFloat (r.differencePhon);
+    out.writeByte ((char) s.listenerEnv);
+    out.writeByte ((char) s.relaySource);
+    sendMessage (msg::intelligibility, out.getData(), out.getDataSize(), false);
+}
+
+void MeterService::sendRelaySources()
+{
+    sendJson (msg::relaySources, RelayRegistry::get().list());
 }
 
 void MeterService::sendLayouts()
@@ -359,8 +413,8 @@ void MeterService::sendSpectrum()
 
 void MeterService::sendSpectrogram()
 {
-    const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, spectrum.getSampleRate() * 0.5);
-    spectrum.linearSpectrum (192, fMin, fMax, scratch, false);
+    const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, sgram.getSampleRate() * 0.5);
+    sgram.linearSpectrum (160, fMin, fMax, scratch, false);
     juce::MemoryOutputStream out (300);
     out.writeShort ((short) scratch.size());
     out.writeFloat (fMin);

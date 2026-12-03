@@ -22,6 +22,42 @@ R9MeterProcessor::R9MeterProcessor()
     service.onLayoutsChangedByR9 = [this] (const juce::var& l) { saveGlobal ("layouts", juce::JSON::toString (l, true)); };
 }
 
+R9MeterProcessor::~R9MeterProcessor()
+{
+    RelayRegistry::get().release (relaySlot.exchange (-1));
+}
+
+void R9MeterProcessor::setRelayMode (bool on)
+{
+    if (on == isRelayMode()) return;
+    if (on) relaySlot = RelayRegistry::get().acquire (getRelayName());
+    else RelayRegistry::get().release (relaySlot.exchange (-1));
+    service.setRelayMode (relaySlot.load() >= 0);
+}
+
+void R9MeterProcessor::setRelayName (const juce::String& n)
+{
+    {
+        const juce::ScopedLock sl (nameLock);
+        relayName = n.trim().isEmpty() ? juce::String ("Dialogue") : n.trim();
+        relayNameFromUser = true;
+    }
+    RelayRegistry::get().setName (relaySlot.load(), getRelayName());
+}
+
+void R9MeterProcessor::updateTrackProperties (const TrackProperties& p)
+{
+    // 사용자가 이름을 직접 정하지 않았으면 DAW 트랙 이름을 Relay 이름으로
+    if (p.name.isNotEmpty() && ! relayNameFromUser)
+    {
+        {
+            const juce::ScopedLock sl (nameLock);
+            relayName = p.name;
+        }
+        RelayRegistry::get().setName (relaySlot.load(), getRelayName());
+    }
+}
+
 void R9MeterProcessor::saveGlobal (const juce::String& key, const juce::var& value)
 {
     const juce::ScopedLock sl (propsLock);
@@ -93,6 +129,8 @@ void R9MeterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     // 오디오는 그대로 통과. 분석용으로 복사만 함.
     fifo.push (buffer, getTotalNumInputChannels());
+    if (const int slot = relaySlot.load(std::memory_order_relaxed); slot >= 0)
+        RelayRegistry::get().push (slot, buffer, getTotalNumInputChannels());
 }
 
 void R9MeterProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -100,6 +138,8 @@ void R9MeterProcessor::getStateInformation (juce::MemoryBlock& destData)
     // 타깃 설정은 세션에 저장 (Insight와 동일)
     juce::ValueTree t ("R9Meter");
     t.setProperty ("settings", juce::JSON::toString (service.getSettings().toVar(), true), nullptr);
+    t.setProperty ("relay", isRelayMode(), nullptr);
+    if (relayNameFromUser) t.setProperty ("relayName", getRelayName(), nullptr);
     juce::MemoryOutputStream os (destData, false);
     t.writeToStream (os);
 }
@@ -109,6 +149,8 @@ void R9MeterProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto t = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
     if (! t.isValid() || ! t.hasProperty ("settings"))
         return;
+    if (t.hasProperty ("relayName")) setRelayName (t["relayName"].toString());
+    setRelayMode ((bool) t.getProperty ("relay", false));
     MeterSettings s;
     s.applyVar (juce::JSON::parse (t["settings"].toString()));
     // applyVar는 개별 값 변경 시 Custom으로 바꾸므로, 저장된 프리셋 번호를 다시 넣어줌

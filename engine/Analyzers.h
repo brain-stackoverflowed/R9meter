@@ -25,7 +25,7 @@ private:
     std::vector<std::complex<float>> twiddle;
 };
 
-enum class WindowType : int { hann = 0, hamming, blackman, blackmanHarris, flatTop, rectangular };
+enum class WindowType : int { hann = 0, hamming, blackman, bartlett, kaiser };
 enum class SpectrumType : int { linear = 0, thirdOctave, octave, criticalBands };
 
 // ------------------------------------------------------------------ Spectrum

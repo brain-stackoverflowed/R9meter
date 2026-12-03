@@ -4,6 +4,8 @@
 #include "MeterSettings.h"
 #include "Layouts.h"
 #include "../../engine/Analyzers.h"
+#include "../../engine/Intelligibility.h"
+#include "RelayRegistry.h"
 
 // 분석 + 네트워크 스레드.
 //  - FIFO에서 오디오를 꺼내 LoudnessEngine으로 측정
@@ -31,6 +33,9 @@ public:
     void replaceSettings (const MeterSettings&);
 
     void requestReset() noexcept { resetRequested = true; }
+    // Relay 모드: 이 인스턴스는 R9에 접속하지 않고 오디오만 메인 인스턴스로 넘김
+    void setRelayMode (bool r) noexcept { relayMode = r; targetChanged = true; }
+    bool isRelayMode() const noexcept { return relayMode.load(); }
     void setPaused (bool p) noexcept { paused = p; stateDirty = true; }
     bool isPaused() const noexcept { return paused.load(); }
 
@@ -65,6 +70,8 @@ private:
     void sendSpectrogram();
     void sendSoundField();
     void sendLayouts();
+    void sendIntelligibility();
+    void sendRelaySources();
     void applyAnalyzerSettings (const MeterSettings&);
 
     AudioFifo& fifo;
@@ -72,12 +79,17 @@ private:
     mutable juce::CriticalSection engineLock;   // engine + snapshot/히스토리 복사 보호
     std::vector<std::vector<float>> planar;
     std::vector<float> mono;
-    r9::SpectrumAnalyzer spectrum;
+    r9::SpectrumAnalyzer spectrum, sgram;
     r9::SoundFieldAnalyzer soundField;
     juce::String analyzerConfigKey;
     int frameCounter = 0;
     double lastSpectrogramMs = 0;
     std::vector<float> scratch, scratch2;
+    r9::IntelligibilityAnalyzer intel;
+    std::vector<float> dialogueBuf = std::vector<float> (8192, 0.0f);
+    const juce::uint32 consumerId = (juce::uint32) juce::Random::getSystemRandom().nextInt (0x7fffffff) + 1u;
+    int consumedSlot = -1, lastRelayVersion = -1;
+    std::atomic<bool> relayMode { false };
 
     mutable juce::CriticalSection layoutLock;
     juce::var layouts;

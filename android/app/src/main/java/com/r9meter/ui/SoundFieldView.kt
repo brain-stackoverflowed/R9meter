@@ -34,7 +34,11 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = Paints.stroke(0xFF4A505A.toInt(), 1.2f * d)
     private val safe = Paints.stroke(0xFF3A3F48.toInt(), 1f * d)
-    private val rayPaint = Paints.stroke(0xFFE9EBEE.toInt(), 2f * d)
+    private val levelFill = Paints.fill(0x70A9ACB0)
+    private val levelLine = Paints.stroke(0xFFF0F0F0.toInt(), 1.6f * d)
+    private val levelPath = android.graphics.Path()
+    private val env = FloatArray(64)
+    private val plot = RectF()
     private val label = Paints.text(Col.TICK, 11f * d)
     private val labelC = Paints.text(Col.TICK, 11f * d, align = Paint.Align.CENTER)
     private val marker = Paints.fill(Col.GREEN)
@@ -124,13 +128,14 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         val ah = areaB - areaT
 
         // 표시 영역 (Polar: 2:1 반원, Lissajous: 정사각형)
-        val plot: RectF
+        // 가운데 정렬, 가능한 한 크게
         if (mode == 2) {
             val s = min(aw, ah)
-            plot = RectF(areaL + (aw - s) / 2, areaT + (ah - s) / 2, areaL + (aw + s) / 2, areaT + (ah + s) / 2)
+            plot.set(areaL + (aw - s) / 2, areaT + (ah - s) / 2, areaL + (aw + s) / 2, areaT + (ah + s) / 2)
         } else {
-            val pw = min(aw, ah * 2)
-            plot = RectF(areaL + (aw - pw) / 2, areaB - pw / 2, areaL + (aw + pw) / 2, areaB)
+            val rad = min(aw / 2, ah - label.textSize - 6f * d)
+            val top = areaT + (ah - rad - label.textSize - 6f * d) / 2
+            plot.set(areaL + aw / 2 - rad, top, areaL + aw / 2 + rad, top + rad)
         }
 
         if (mode == 2) {
@@ -147,17 +152,24 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
             c.drawLine(cx, cy, cx - sx, cy - sx, safe) // 45° 안전선
             c.drawLine(cx, cy, cx + sx, cy - sx, safe)
             if (mode == 0) c.drawBitmap(bmp, null, plot, bmpPaint)
-            else { // Polar Level: 각도별 광선
+            else { // Polar Level: 각도별 레벨을 천천히 줄어드는 외곽선으로 (회색 채움 + 흰 선)
                 val polar = sf.polar
-                val bins = polar.size
+                val bins = minOf(polar.size, env.size)
+                val fall = 1f - kotlin.math.exp(-dt / 0.6f)
+                var any = false
+                levelPath.reset(); levelPath.moveTo(cx, cy)
                 for (b in 0 until bins) {
                     val lv = polar[b]
-                    if (lv <= 1e-4f) continue
-                    val db = 20f * kotlin.math.log10(lv)
-                    val len = ((db + 60f) / 60f).coerceIn(0f, 1f) * rad
+                    val db = if (lv > 1e-6f) 20f * kotlin.math.log10(lv) else -100f
+                    val t = ((db + 60f) / 60f).coerceIn(0f, 1f)
+                    env[b] = if (t >= env[b]) t else env[b] + (t - env[b]) * fall
+                    if (env[b] > 0.002f) any = true
+                    val len = env[b] * rad
                     val th = Math.PI * (b + 0.5) / bins
-                    c.drawLine(cx, cy, cx + (cos(th) * len).toFloat(), cy - (sin(th) * len).toFloat(), rayPaint)
+                    levelPath.lineTo(cx + (cos(th) * len).toFloat(), cy - (sin(th) * len).toFloat())
                 }
+                levelPath.close()
+                if (any) { c.drawPath(levelPath, levelFill); c.drawPath(levelPath, levelLine); fading = max(fading, 2) }
             }
             c.drawText("L", plot.left, cy + label.textSize + 4f * d, label)
             c.drawText("R", plot.right - label.textSize * 0.6f, cy + label.textSize + 4f * d, label)

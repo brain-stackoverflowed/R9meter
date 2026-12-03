@@ -10,44 +10,44 @@ import com.r9meter.model.MeterModel
 import com.r9meter.model.PluginState
 
 /**
- * Loudness 패널 (Insight 2 레이아웃).
- *  compact=false: Short Term / Integrated / Momentary 막대 + 큰 숫자 + LRA / True Peak + 타깃 프리셋
- *  compact=true : 막대 없이 숫자만 (Insight의 minimized view)
+ * Loudness 패널 (Insight 2와 같은 구성).
+ * 패널 높이에 따라 자동으로:
+ *  - 충분히 높으면: Short Term / Integrated / Momentary 세로 막대 + 숫자 (maximized view)
+ *  - 낮으면: 막대 없이 숫자만, 세로 가운데 정렬 (minimized view)
+ * 숫자 색: 타깃 이하 초록, 초과 시 S·Max 노랑 / Integrated 빨강 (Insight 규칙)
  */
-class LoudnessView(ctx: Context, private val compact: Boolean, private val onPresetClick: () -> Unit, private val onOptions: () -> Unit) : MeterView(ctx) {
+class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private val onOptions: () -> Unit) : MeterView(ctx) {
     override val title = "Loudness"
 
-    private val bg = Paints.fill(Col.PANEL)
     private val fillPaint = Paints.fill(Col.GREEN)
-    private val tick = Paints.text(Col.TICK, 11f * d)
-    private val barLabel = Paints.text(Col.TEXT, 13f * d, Paints.bold, Paint.Align.CENTER)
-    private val big = Paints.text(Col.TEXT, (if (compact) 34f else 46f) * d, Paints.light, Paint.Align.RIGHT)
-    private val unit = Paints.text(Col.DIM, 12f * d)
-    private val small = Paints.text(Col.TEXT, 20f * d, Paints.light)
-    private val smallLabel = Paints.text(Col.TEXT, 13f * d, Paints.bold, Paint.Align.RIGHT)
-    private val colLabel = Paints.text(Col.TEXT, 12f * d, Paints.bold, Paint.Align.CENTER)
-    private val boxStroke = Paints.stroke(0xFF4A505A.toInt(), 1f * d)
-    private val boxText = Paints.text(Col.TEXT, 14f * d)
+    private val tick = Paints.text(Col.TICK, 10.5f * d)
+    private val rule = Paints.stroke(Col.TICK, 1f * d)
+    private val barLabel = Paints.text(Col.DIM, 11.5f * d, Paints.bold, Paint.Align.CENTER)
+    private val big = Paints.text(Col.GREEN, 40f * d, Paints.light, Paint.Align.RIGHT)
+    private val unit = Paints.text(Col.DIM, 10.5f * d)
+    private val small = Paints.text(Col.TEXT, 18f * d, Paints.light)
+    private val smallLabel = Paints.text(Col.DIM, 11.5f * d, Paints.bold, Paint.Align.RIGHT)
+    private val boxStroke = Paints.stroke(0xFF4A4D52.toInt(), 1f * d)
+    private val boxText = Paints.text(Col.TEXT, 13f * d)
     private val sep = Paints.stroke(Col.GRID, 1f * d)
     private val dot = Paints.fill(Col.TEXT)
-    private val lraPaint = Paints.fill(Col.TEXT)
-    private val warn = Paints.text(Col.YELLOW, 12f * d, Paints.bold, Paint.Align.RIGHT)
+    private val warn = Paints.text(Col.YELLOW, 11f * d, Paints.bold, Paint.Align.RIGHT)
     private val r = RectF()
     private val presetBox = RectF()
 
     private val sS = Smoother(); private val sI = Smoother(); private val sM = Smoother()
     private val tS = CachedText(Fmt::lufs); private val tI = CachedText(Fmt::lufs); private val tM = CachedText(Fmt::lufs)
     private val tLra = CachedText(Fmt::lufs); private val tTp = CachedText(Fmt::lufs)
-    private var scale: LoudScale? = null
+    private var scale: DbScale? = null
     private var lastSeq = -1L
     private var lastState: PluginState? = null
     private var animating = false
     private var fitW = -1f
+    private val cx = FloatArray(3)
+    private val values = FloatArray(3)
 
-    override fun needsRedraw(): Boolean {
-        val changed = MeterModel.loudnessSeq != lastSeq || MeterModel.state !== lastState || layoutOrPrefsChanged()
-        return changed || animating
-    }
+    override fun needsRedraw(): Boolean =
+        MeterModel.loudnessSeq != lastSeq || MeterModel.state !== lastState || layoutOrPrefsChanged() || animating
 
     override fun showOptions() = onOptions()
 
@@ -64,11 +64,9 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         val L = MeterModel.loudness
         val rel = Prefs.loudScale == 1
         var sc = scale
-        if (sc == null || sc.range != Prefs.loudRange || sc.relative != rel || sc.target != st.loudnessTarget) {
-            sc = LoudScale(Prefs.loudRange, rel, st.loudnessTarget)
-            scale = sc
+        if (sc == null || sc.kind != Prefs.loudRange || sc.relative != rel || sc.target != st.loudnessTarget) {
+            sc = DbScale(Prefs.loudRange, rel, st.loudnessTarget, loudness = true); scale = sc
         }
-
         val dt = frameDt
         animating = sS.step(L.shortTerm, dt) or sI.step(L.integrated, dt) or sM.step(L.momentary, dt)
 
@@ -76,59 +74,57 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         val pad = 10f * d
         val w = width.toFloat()
         val h = height.toFloat()
-
-        // 아래쪽: 타깃 프리셋 상자
-        val boxH = (if (compact) 28f else 34f) * d
-        val boxW = minOf(w - pad * 2, 260f * d)
-        presetBox.set((w - boxW) / 2, h - pad - boxH, (w + boxW) / 2, h - pad)
-        c.drawLine(pad, presetBox.top - 8f * d, w - pad, presetBox.top - 8f * d, sep)
-        c.drawRoundRect(presetBox, 4f * d, 4f * d, boxStroke)
-        boxText.fitTextSize("≡  ${MeterModel.presetName}", presetBox.width() - 40f * d, 14f * d, 9f * d)
-        c.drawText("≡  ${MeterModel.presetName}", presetBox.left + 12f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
-        c.drawText("▾", presetBox.right - 22f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
-
         val colW = w / 3f
-        // 칸 너비에 맞춰 글자 크기 자동 조절 (작은 칸에서 숫자가 겹치지 않게)
+        cx[0] = colW * 0.5f; cx[1] = colW * 1.5f; cx[2] = colW * 2.5f
+
         if (fitW != w) {
             fitW = w
-            unit.textSize = 11f * d
-            big.fitTextSize("−88.8", colW - unit.measureText("LUFS") - 14f * d, (if (compact) 34f else 44f) * d, 14f * d)
-            val half = w / 2f
-            smallLabel.fitTextSize("True Peak", half * 0.42f, 13f * d, 8f * d)
-            small.fitTextSize("−88.8", half * 0.32f, 20f * d, 9f * d)
-            colLabel.fitTextSize("Short Term", colW - 6f * d, 12f * d, 8f * d)
-            barLabel.textSize = colLabel.textSize
-        }
-        val bottomRowY = presetBox.top - 14f * d          // LRA / True Peak 줄 기준선
-        val numbersBase = bottomRowY - small.textSize - 12f * d // 큰 숫자 기준선
-        val cx = floatArrayOf(colW * 0.5f, colW * 1.5f, colW * 2.5f)
-
-        if (!compact) {
-            drawBars(c, sc, st, L, pad, numbersBase - big.textSize - 26f * d, cx, colW)
-        } else {
-            for (k in 0..2) c.drawText(arrayOf("Short Term", "Integrated", "Momentary")[k], cx[k], numbersBase - big.textSize - 6f * d, colLabel)
+            big.fitTextSize("−88.8", colW - unit.measureText("LUFS") - 12f * d, 42f * d, 14f * d)
+            smallLabel.fitTextSize("True Peak", w * 0.2f, 11.5f * d, 8f * d)
+            small.fitTextSize("−88.8", w * 0.16f, 18f * d, 9f * d)
+            barLabel.fitTextSize("Short Term", colW - 8f * d, 11.5f * d, 8f * d)
         }
 
-        // 큰 숫자: Short Term / Integrated / Momentary Max
+        // 아래에서 위로 쌓는 높이
+        val boxH = 30f * d
+        val numbersBlock = barLabel.textSize + 6f * d + big.textSize + 10f * d + small.textSize + 12f * d + 10f * d + boxH
+        val tall = h - pad * 2 - numbersBlock >= 170f * d
+        val blockTop = if (tall) h - pad - numbersBlock else (h - numbersBlock) / 2f
+
+        // 막대 (maximized view)
+        if (tall) drawBars(c, sc, st, L, pad, blockTop - 4f * d)
+
+        var y = blockTop + barLabel.textSize
+        val names = arrayOf("Short Term", "Integrated", "Momentary")
+        for (k in 0..2) c.drawText(names[k], cx[k], y, barLabel)
+        y += 6f * d + big.textSize
         val unitStr = if (sc.relative) "LU" else MeterModel.unit
-        val over = { v: Float -> v.isValid() && v > st.loudnessTarget }
-        drawBig(c, if (sc.relative) Fmt.signed(L.shortTerm - st.loudnessTarget) else tS.get(L.shortTerm), unitStr, cx[0], numbersBase,
-            if (over(L.shortTerm)) Col.YELLOW else Col.TEXT, null)
-        drawBig(c, if (sc.relative) Fmt.signed(L.integrated - st.loudnessTarget) else tI.get(L.integrated), unitStr, cx[1], numbersBase,
-            if (L.integrated.isValid() && L.integrated > st.loudnessTarget + st.tolerance) Col.RED else Col.TEXT,
+        val sOver = L.shortTerm.isValid() && L.shortTerm > st.loudnessTarget
+        val iOver = L.integrated.isValid() && L.integrated > st.loudnessTarget + st.tolerance
+        val mOver = L.momentaryMax.isValid() && L.momentaryMax > st.loudnessTarget
+        drawBig(c, if (rel) Fmt.signed(L.shortTerm - st.loudnessTarget) else tS.get(L.shortTerm), unitStr, cx[0], y, if (sOver) Col.YELLOW else Col.GREEN, null)
+        drawBig(c, if (rel) Fmt.signed(L.integrated - st.loudnessTarget) else tI.get(L.integrated), unitStr, cx[1], y, if (iOver) Col.RED else Col.GREEN,
             if (st.gate == "dialogue") "DIA" else null)
-        drawBig(c, if (sc.relative) Fmt.signed(L.momentaryMax - st.loudnessTarget) else tM.get(L.momentaryMax), unitStr, cx[2], numbersBase,
-            if (over(L.momentaryMax)) Col.YELLOW else Col.TEXT, "Max")
+        drawBig(c, if (rel) Fmt.signed(L.momentaryMax - st.loudnessTarget) else tM.get(L.momentaryMax), unitStr, cx[2], y, if (mOver) Col.YELLOW else Col.GREEN, "Max")
 
-        // LRA / True Peak
+        y += 10f * d + small.textSize
         val lraBad = L.lra.isValid() && (L.lra < st.lraMin || L.lra > st.lraMax)
         val tpBad = L.truePeakMax.isValid() && L.truePeakMax > st.peakTarget
-        drawSmall(c, if (st.gate == "dialogue") "LRA (DIA)" else "LRA", tLra.get(L.lra), "LU", w * 0.24f, bottomRowY, if (lraBad) Col.RED else Col.TEXT)
-        drawSmall(c, "True Peak", tTp.get(L.truePeakMax), "dB", w * 0.72f, bottomRowY, if (tpBad) Col.RED else Col.TEXT)
+        drawSmall(c, if (st.gate == "dialogue") "LRA (DIA)" else "LRA", tLra.get(L.lra), "LU", w * 0.27f, y, if (lraBad) Col.RED else Col.TEXT)
+        drawSmall(c, "True Peak", tTp.get(L.truePeakMax), "dB", w * 0.70f, y, if (tpBad) Col.RED else Col.TEXT)
 
-        if (L.paused || st.paused || !st.measuring) {
+        y += 12f * d
+        c.drawLine(pad, y, w - pad, y, sep)
+        y += 10f * d
+        val boxW = minOf(w - pad * 2, 240f * d)
+        presetBox.set((w - boxW) / 2, y, (w + boxW) / 2, y + boxH)
+        c.drawRoundRect(presetBox, 3f * d, 3f * d, boxStroke)
+        boxText.fitTextSize("≡   ${MeterModel.presetName}", boxW - 40f * d, 13f * d, 9f * d)
+        c.drawText("≡   ${MeterModel.presetName}", presetBox.left + 12f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
+        c.drawText("▾", presetBox.right - 20f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
+
+        if (L.paused || st.paused || !st.measuring)
             c.drawText(if (L.paused || st.paused) "PAUSED" else "정지 — 재생하면 측정", w - pad, pad + warn.textSize, warn)
-        }
     }
 
     private fun drawBig(c: Canvas, value: String, u: String, centerX: Float, base: Float, color: Int, tag: String?) {
@@ -137,52 +133,48 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         val uw = unit.measureText(u)
         val x = centerX + (vw - uw) / 2f - 3f * d
         c.drawText(value, x, base, big)
-        if (tag != null) c.drawText(tag, x + 6f * d, base - unit.textSize * 1.25f, unit)
-        c.drawText(u, x + 6f * d, base, unit)
+        if (tag != null) c.drawText(tag, x + 4f * d, base - unit.textSize * 1.2f, unit)
+        c.drawText(u, x + 4f * d, base, unit)
     }
 
     private fun drawSmall(c: Canvas, label: String, value: String, u: String, x: Float, base: Float, color: Int) {
-        c.drawText(label, x - 6f * d, base, smallLabel)
+        c.drawText(label, x - 8f * d, base, smallLabel)
         small.color = color
         c.drawText(value, x, base, small)
         c.drawText(u, x + 4f * d + small.measureText(value), base, unit)
     }
 
-    private fun drawBars(c: Canvas, sc: LoudScale, st: PluginState, L: LoudnessFrame, pad: Float, bottomLimit: Float, cx: FloatArray, colW: Float) {
-        val top = pad + 6f * d
-        val labelH = 20f * d
-        val bottom = bottomLimit - labelH
-        if (bottom - top < 40f * d) return
-        val barW = minOf(colW * 0.32f, 64f * d)
+    private fun drawBars(c: Canvas, sc: DbScale, st: PluginState, L: LoudnessFrame, pad: Float, bottomLimit: Float) {
+        val top = pad + 4f * d
+        val bottom = bottomLimit
+        val barW = minOf(width / 3f * 0.26f, 54f * d)
         fun yOf(v: Float) = bottom - sc.frac(v) * (bottom - top)
-        val ty = yOf(st.loudnessTarget)
-        val names = arrayOf("Short Term", "Integrated", "Momentary")
-        val values = floatArrayOf(sS.value, sI.value, sM.value)
+        values[0] = sS.value; values[1] = sI.value; values[2] = sM.value
         for (k in 0..2) {
-            val x0 = cx[k] - barW * 0.75f
+            val x0 = cx[k] - barW * 0.8f
             val x1 = x0 + barW
             fillPaint.color = if (k == 1) Col.TROUGH_RED else Col.TROUGH_YELLOW
             r.set(x0, top, x1, bottom); c.drawRect(r, fillPaint)
             val v = values[k]
-            if (v.isValid() && v > sc.lo) {
+            if (v.isValid() && sc.frac(v) > 0f) {
                 val limit = if (k == 1) st.loudnessTarget + st.tolerance else st.loudnessTarget
-                val vy = yOf(v)
-                val ly = yOf(limit)
+                val vy = yOf(v); val ly = yOf(limit)
                 fillPaint.color = Col.GREEN
                 r.set(x0, maxOf(vy, ly), x1, bottom); c.drawRect(r, fillPaint)
-                if (vy < ly) { // 타깃 초과분
-                    fillPaint.color = if (k == 1) Col.RED else Col.YELLOW
-                    r.set(x0, vy, x1, ly); c.drawRect(r, fillPaint)
-                }
+                if (vy < ly) { fillPaint.color = if (k == 1) Col.RED else Col.YELLOW; r.set(x0, vy, x1, ly); c.drawRect(r, fillPaint) }
             }
             if (k == 1) {
-                c.drawCircle(x0 - 5f * d, ty, 2.5f * d, dot) // 타깃 표시
-                if (L.lraLow.isValid() && L.lraHigh.isValid()) { // LRA 막대
-                    r.set(x0 + 2f * d, yOf(L.lraHigh), x0 + 5f * d, yOf(L.lraLow)); c.drawRect(r, lraPaint)
-                }
+                c.drawCircle(x0 - 6f * d, yOf(st.loudnessTarget), 2.2f * d, dot)
+                if (L.lraLow.isValid() && L.lraHigh.isValid()) { r.set(x0 - 4f * d, yOf(L.lraHigh), x0 - 1.5f * d, yOf(L.lraLow)); c.drawRect(r, dot) }
             }
-            for ((tv, label) in sc.ticks) c.drawText(label, x1 + 8f * d, yOf(tv) + tick.textSize * 0.35f, tick)
-            c.drawText(names[k], cx[k], bottom + labelH * 0.85f, barLabel)
+            // 눈금 + 촘촘한 가이드 (자 눈금처럼 짧은 선)
+            val tx = x1 + 4f * d
+            for (gv in sc.guides) { val gy = yOf(gv); c.drawLine(tx, gy, tx + 3f * d, gy, rule) }
+            for ((tv, label) in sc.ticks) {
+                val ty = yOf(tv)
+                c.drawLine(tx, ty, tx + 6f * d, ty, rule)
+                c.drawText(label, tx + 9f * d, ty + tick.textSize * 0.35f, tick)
+            }
         }
     }
 }

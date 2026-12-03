@@ -15,30 +15,32 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Loudness History (Insight 2 스타일): I(흰색) / S(회색) / M(어두운 회색), 타깃 초과 구간 빨강, 타깃 점선.
+ * Loudness History (Insight 2 스타일): I(타깃 이하 초록 / 초과 빨강) · S(흰색) · M(회색), 타깃 회색 점선.
+ *  Y축 +5..−60 dB, 오른쪽 5 dB 눈금.
  *  - 핀치: 시간축 확대/축소 · 길게 누르고 이동: 그 시점 수치 · 더블탭: 확대 초기화
  *  - 새 히스토리 점(10Hz)이 오거나 조작할 때만 다시 그림
  */
 class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
     override val title = "History"
-    private val plotBg = Paints.fill(0xFF14171C.toInt())
+    private val plotBg = Paints.fill(Col.PLOT)
     private val grid = Paints.stroke(Col.GRID, 1f * d)
     private val tickText = Paints.text(Col.TICK, 11f * d)
     private val timeText = Paints.text(Col.TICK, 11f * d, align = Paint.Align.CENTER)
-    private val target = Paints.dashed(Col.RED, 1.5f * d)
+    private val target = Paints.dashed(0xFFB5B7BA.toInt(), 1.5f * d)
     private val mPaint = Paints.stroke(Col.HIST_M, 1.2f * d)
-    private val sPaint = Paints.stroke(Col.HIST_S, 1.8f * d)
-    private val iPaint = Paints.stroke(Col.TEXT, 2.2f * d)
-    private val overPaint = Paints.stroke(Col.RED, 2f * d)
+    private val sPaint = Paints.stroke(Col.TEXT, 1.6f * d)
+    private val iPaint = Paints.stroke(Col.GREEN, 2.4f * d)
+    private val overPaint = Paints.stroke(Col.RED, 2.4f * d)
     private val cursorLine = Paints.stroke(Col.TEXT, 1f * d)
     private val cursorBox = Paints.fill(0xE8181B21.toInt())
-    private val cursorText = Paints.text(Col.TEXT, 13f * d, Paints.bold)
+    private val cursorText = Paints.text(Col.TEXT, 12.5f * d, Paints.bold)
+    private val minorGrid = Paints.stroke(Col.GUIDE, 1f * d)
     private val pathA = Path()
     private val pathB = Path()
     private val r = RectF()
 
     private val yLo = -60f
-    private val yHi = 0f
+    private val yHi = 5f
     private var windowSec: Double? = null
     private var cursorX: Float? = null
     private var dirty = true
@@ -99,12 +101,14 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
         fun yOf(v: Float) = bottom - ((v - yLo) / (yHi - yLo)).coerceIn(0f, 1f) * (bottom - top)
 
         var v = yHi
-        val step = if (bottom - top < 120f * d) 20f else 10f
+        val labelEvery = if (bottom - top < 110f * d) 4 else if (bottom - top < 200f * d) 2 else 1
+        var idx = 0
         while (v >= yLo) {
             val y = yOf(v)
-            c.drawLine(left, y, right, y, grid)
-            c.drawText(if (v == 0f) "0" else "−${(-v).toInt()}", right + 6f * d, y + tickText.textSize * 0.35f, tickText)
-            v -= step
+            val major = idx % labelEvery == 0
+            c.drawLine(left, y, right, y, if (major) grid else minorGrid)
+            if (major) c.drawText(Fmt.neg(v.toInt()), right + 6f * d, y + tickText.textSize * 0.35f, tickText)
+            v -= 5f; idx++
         }
         val ty = yOf(st.loudnessTarget)
 
@@ -164,7 +168,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
                 c.drawPath(pathB, overPaint)
             }
             if (Prefs.showM) trace(m, mPaint, Float.NaN, true)
-            if (Prefs.showS) trace(s, sPaint, st.loudnessTarget, false)
+            if (Prefs.showS) trace(s, sPaint, Float.NaN, false)
             if (Prefs.showI) trace(i, iPaint, st.loudnessTarget + st.tolerance, false)
             c.restore()
             c.drawLine(left, ty, right, ty, target)
@@ -173,12 +177,22 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
             if (cx != null && cx in left..right && size > 0) {
                 c.drawLine(cx, top, cx, bottom, cursorLine)
                 val k = (startIdx + (cx - left) * idxPerPx).toInt().coerceIn(0, size - 1)
-                val txt = "${Fmt.time((k + 1) * hop)}  M ${Fmt.lufs(m[k])}  S ${Fmt.lufs(s[k])}  I ${Fmt.lufs(i[k])}"
-                val w = cursorText.measureText(txt) + 16f * d
-                val bx = (cx - w / 2).coerceIn(left, right - w)
+                // Insight 커서: 시간 + M/S/I 값 (색으로 구분)
+                val tTxt = Fmt.time((k + 1) * hop)
+                val mTxt = "M ${Fmt.lufs(m[k])}"; val sTxt = "S ${Fmt.lufs(s[k])}"; val iTxt = "I ${Fmt.lufs(i[k])}"
+                val sp = 10f * d
+                val w = cursorText.measureText(tTxt) + cursorText.measureText(mTxt) + cursorText.measureText(sTxt) +
+                    cursorText.measureText(iTxt) + sp * 3 + 16f * d
+                val bx = (cx - w / 2).coerceIn(left, max(left, right - w))
                 r.set(bx, top + 4f * d, bx + w, top + 8f * d + cursorText.textSize * 1.4f)
                 c.drawRoundRect(r, 6f * d, 6f * d, cursorBox)
-                c.drawText(txt, bx + 8f * d, top + 6f * d + cursorText.textSize * 1.1f, cursorText)
+                val by = top + 6f * d + cursorText.textSize * 1.1f
+                var tx = bx + 8f * d
+                cursorText.color = Col.DIM; c.drawText(tTxt, tx, by, cursorText); tx += cursorText.measureText(tTxt) + sp
+                cursorText.color = 0xFFA5A8AC.toInt(); c.drawText(mTxt, tx, by, cursorText); tx += cursorText.measureText(mTxt) + sp
+                cursorText.color = Col.TEXT; c.drawText(sTxt, tx, by, cursorText); tx += cursorText.measureText(sTxt) + sp
+                cursorText.color = if (i[k].isValid() && i[k] > st.loudnessTarget + st.tolerance) Col.RED else Col.GREEN
+                c.drawText(iTxt, tx, by, cursorText)
             }
         }
     }

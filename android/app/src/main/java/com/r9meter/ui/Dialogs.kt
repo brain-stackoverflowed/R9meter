@@ -109,7 +109,47 @@ private class Stepper(
     private fun refresh() { valueView.text = String.format(Locale.US, "%.1f %s", value, unit) }
 }
 
-/** Targets 패널: 프리셋, Loudness/Peak 타깃, 허용오차, LRA 범위, 게이트 */
+/** LRA 범위용 두 손잡이 바 (0..30 LU) */
+@android.annotation.SuppressLint("ViewConstructor")
+private class RangeBar(ctx: Activity, var lo: Float, var hi: Float, val max: Float, val onChange: (Float, Float) -> Unit) : View(ctx) {
+    private val dd = resources.displayMetrics.density
+    private val track = Paints.fill(Col.TROUGH)
+    private val sel = Paints.fill(0xFF8E9196.toInt())
+    private val knob = Paints.fill(Col.TEXT)
+    private val txt = Paints.text(Col.TEXT, 13f * dd, Paints.bold, android.graphics.Paint.Align.CENTER)
+    private val tick = Paints.text(Col.DIM, 10.5f * dd, align = android.graphics.Paint.Align.CENTER)
+    private var active = -1
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (64 * dd).toInt())
+    private fun xOf(v: Float) = 14 * dd + v / max * (width - 28 * dd)
+    private fun vOf(x: Float) = (Math.round((x - 14 * dd) / (width - 28 * dd) * max)).toFloat().coerceIn(0f, max)
+    override fun onDraw(c: android.graphics.Canvas) {
+        val cy = 34 * dd
+        c.drawRoundRect(xOf(0f), cy - 3 * dd, xOf(max), cy + 3 * dd, 3 * dd, 3 * dd, track)
+        c.drawRect(xOf(lo), cy - 3 * dd, xOf(hi), cy + 3 * dd, sel)
+        c.drawCircle(xOf(lo), cy, 9 * dd, knob); c.drawCircle(xOf(hi), cy, 9 * dd, knob)
+        c.drawText("${lo.toInt()}", xOf(lo), cy - 14 * dd, txt); c.drawText("${hi.toInt()}", xOf(hi), cy - 14 * dd, txt)
+        var t = 0f; while (t <= max) { c.drawText("${t.toInt()}", xOf(t), cy + 24 * dd, tick); t += 5f }
+    }
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        val v = vOf(e.x)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                active = if (kotlin.math.abs(v - lo) <= kotlin.math.abs(v - hi) && !(lo == hi && v > hi)) 0 else 1
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (active >= 0) onChange(lo, hi); active = -1; return true
+            }
+        }
+        if (active == 0) lo = minOf(v, hi) else if (active == 1) hi = maxOf(v, lo)
+        invalidate()
+        return true
+    }
+    fun set(a: Float, b: Float) { lo = a; hi = b; invalidate() }
+}
+
+/** Targets 팝업 (Insight 2와 같은 구성): 프리셋 · Peak · Loudness(± 허용오차) · LRA 범위 · Gate */
 fun Activity.showTargetsDialog(server: MeterServer) {
     val st = MeterModel.state
     val presets = MeterModel.presets
@@ -118,41 +158,41 @@ fun Activity.showTargetsDialog(server: MeterServer) {
     lateinit var loud: Stepper
     lateinit var tol: Stepper
     lateinit var peak: Stepper
-    lateinit var lraMin: Stepper
-    lateinit var lraMax: Stepper
+    lateinit var lra: RangeBar
     lateinit var gateGroup: RadioGroup
-    val gateIds = mapOf("off" to 1, "program" to 2, "dialogue" to 3)
+    val gateIds = mapOf("off" to 1, "dialogue" to 2, "program" to 3)
 
-    fun custom(key: String, v: Any) = server.sendState(JSONObject().put("preset", -1).put(key, v))
+    fun custom(o: JSONObject) = server.sendState(o.put("preset", -1))
 
     val names = presets.map { "${it.name}  (${fmt(it.loudnessTarget)} ${it.unit})" } + "Custom"
-    choice(col, "Loudness Standard Target Preset", names, if (st.preset in presets.indices) st.preset else presets.size) { pos ->
+    choice(col, "Preset", names, if (st.preset in presets.indices) st.preset else presets.size) { pos ->
         val p = presets.getOrNull(pos) ?: return@choice
-        // 프리셋 값 전체를 함께 보내서 화면도 즉시 갱신
         server.sendState(JSONObject().put("preset", pos).put("loudnessTarget", p.loudnessTarget.toDouble())
             .put("tolerance", p.tolerance.toDouble()).put("peakTarget", p.peakTarget.toDouble())
             .put("lraMin", p.lraMin.toDouble()).put("lraMax", p.lraMax.toDouble()).put("gate", p.gate))
         loud.update(p.loudnessTarget); tol.update(p.tolerance); peak.update(p.peakTarget)
-        lraMin.update(p.lraMin); lraMax.update(p.lraMax)
-        gateGroup.check(gateIds[p.gate] ?: 2)
+        lra.set(p.lraMin, p.lraMax)
+        gateGroup.check(gateIds[p.gate] ?: 3)
     }
 
-    loud = Stepper(this, col, "Loudness Target", MeterModel.unit, st.loudnessTarget, 0.1f, 1f, -70f, 0f) { custom("loudnessTarget", it.toDouble()) }
-    tol = Stepper(this, col, "Tolerance (±)", "LU", st.tolerance, 0.5f, 1f, 0f, 10f) { custom("tolerance", it.toDouble()) }
-    peak = Stepper(this, col, "Peak Target", "dBTP", st.peakTarget, 0.1f, 1f, -20f, 3f) { custom("peakTarget", it.toDouble()) }
-    lraMin = Stepper(this, col, "LRA Target — 최소", "LU", st.lraMin, 1f, 5f, 0f, 30f) { custom("lraMin", it.toDouble()) }
-    lraMax = Stepper(this, col, "LRA Target — 최대", "LU", st.lraMax, 1f, 5f, 0f, 30f) { custom("lraMax", it.toDouble()) }
+    peak = Stepper(this, col, "Peak", "dBTP", st.peakTarget, 0.1f, 1f, -20f, 3f) { custom(JSONObject().put("peakTarget", it.toDouble())) }
+    loud = Stepper(this, col, "Loudness", MeterModel.unit, st.loudnessTarget, 0.1f, 1f, -70f, 0f) { custom(JSONObject().put("loudnessTarget", it.toDouble())) }
+    tol = Stepper(this, col, "Tolerance (±)", "LU", st.tolerance, 0.5f, 1f, 0f, 10f) { custom(JSONObject().put("tolerance", it.toDouble())) }
 
-    col.addView(sectionLabel("Gate (Integrated 계산 방식)"))
-    gateGroup = RadioGroup(this)
-    listOf(1 to "Off — BS.1770-1 (게이트 없음)", 2 to "Program — BS.1770-2/3/4 (-10 LU 상대 게이트)",
-        3 to "Dialogue — 3차 구현 예정 (지금은 Program으로 계산)").forEach { (id, label) ->
-        gateGroup.addView(RadioButton(this).apply { this.id = id; text = label; setTextColor(Col.TEXT) })
+    col.addView(sectionLabel("Loudness Range (LU)"))
+    lra = RangeBar(this, st.lraMin, st.lraMax, 30f) { a, b -> custom(JSONObject().put("lraMin", a.toDouble()).put("lraMax", b.toDouble())) }
+    col.addView(lra)
+
+    col.addView(sectionLabel("Gate"))
+    gateGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+    listOf(1 to "Off", 2 to "Dialogue", 3 to "Program").forEach { (id, label) ->
+        gateGroup.addView(RadioButton(this).apply { this.id = id; text = label; setTextColor(Col.TEXT) },
+            RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
-    gateGroup.check(gateIds[st.gate] ?: 2)
+    gateGroup.check(gateIds[st.gate] ?: 3)
     gateGroup.setOnCheckedChangeListener { _, id ->
         val g = gateIds.entries.firstOrNull { it.value == id }?.key ?: return@setOnCheckedChangeListener
-        if (g != MeterModel.state.gate) custom("gate", g)
+        if (g != MeterModel.state.gate) custom(JSONObject().put("gate", g))
     }
     col.addView(gateGroup)
 
@@ -165,61 +205,64 @@ fun Activity.showTargetsDialog(server: MeterServer) {
 
 private fun fmt(v: Float) = String.format(Locale.US, "%.0f", v)
 
+private fun Activity.dialog(title: String, col: LinearLayout) {
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle(title).setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+}
+
+/** Insight: Loudness — Range / Scale / Measure when stopped */
 fun Activity.showLoudnessOptions(server: MeterServer) {
     val col = column()
-    choice(col, "Range", listOf("dB (linear)", "dB (non-linear)", "BS1771", "EBU +9", "EBU +18"), Prefs.loudRange) { Prefs.loudRange = it }
-    choice(col, "Scale", listOf("Absolute (LUFS)", "Relative (LU, 타깃 기준)"), Prefs.loudScale) { Prefs.loudScale = it }
-    col.addView(sectionLabel("측정"))
-    check(col, "트랜스포트 정지 중에도 측정 (DAW 밖 호스트용)", MeterModel.state.measureWhenStopped) {
+    choice(col, "Range", DbScale.names, Prefs.loudRange) { Prefs.loudRange = it }
+    choice(col, "Scale", listOf("Absolute (LUFS)", "Relative (LU)"), Prefs.loudScale) { Prefs.loudScale = it }
+    check(col, "Measure when transport stopped", MeterModel.state.measureWhenStopped) {
         server.sendState(JSONObject().put("measureWhenStopped", it))
     }
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("Loudness 옵션").setView(col).setPositiveButton("닫기", null).show()
+    col.addView(sectionLabel("패널이 낮으면 자동으로 축소 보기 (막대 대신 수치)"))
+    dialog("Loudness", col)
 }
 
+/** Insight: History — Show I / S / M */
 fun Activity.showHistoryOptions() {
     val col = column()
-    check(col, "Integrated 트레이스", Prefs.showI) { Prefs.showI = it }
-    check(col, "Short-term 트레이스", Prefs.showS) { Prefs.showS = it }
-    check(col, "Momentary 트레이스", Prefs.showM) { Prefs.showM = it }
-    col.addView(sectionLabel("핀치: 시간축 확대 · 길게 누르기: 수치 보기 · 더블탭: 확대 초기화\nCSV 내보내기는 PC 플러그인 창에서"))
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("History 옵션").setView(col).setPositiveButton("닫기", null).show()
+    check(col, "Integrated", Prefs.showI) { Prefs.showI = it }
+    check(col, "Short-term", Prefs.showS) { Prefs.showS = it }
+    check(col, "Momentary", Prefs.showM) { Prefs.showM = it }
+    col.addView(sectionLabel("핀치: 시간축 확대 · 길게 누르기: 그 시점 수치 · 더블탭: 확대 초기화\nCSV 내보내기는 PC 플러그인 창에서"))
+    dialog("History", col)
 }
 
+/** Insight: Levels — Meter display type / Scale / Peak hold / Integration / Readout / Color */
 fun Activity.showLevelsOptions(server: MeterServer) {
     val col = column()
     choice(col, "Meter Display Type", listOf("Peak + RMS", "K-System"), Prefs.levelType) { Prefs.levelType = it }
-    choice(col, "Scale (Peak + RMS)", listOf("dB (linear)", "dB (non-linear)"), Prefs.levelScale) { Prefs.levelScale = it }
-    choice(col, "Scale (K-System)", listOf("K-12", "K-14", "K-20"), Prefs.kScale) { Prefs.kScale = it }
+    choice(col, "Scale", DbScale.names, Prefs.levelScale) { Prefs.levelScale = it }
+    choice(col, "K-System Type", listOf("K-12", "K-14", "K-20"), Prefs.kScale) { Prefs.kScale = it }
     check(col, "Show Peak Hold", Prefs.showPeakHold) { Prefs.showPeakHold = it }
-    choice(col, "Peak Hold Time", Prefs.peakHoldNames.toList(), Prefs.peakHoldIdx) { Prefs.peakHoldIdx = it }
+    choice(col, "Peak Hold Time (ms)", Prefs.peakHoldNames.toList(), Prefs.peakHoldIdx) { Prefs.peakHoldIdx = it }
     val rmsOptions = listOf(50f, 100f, 300f, 600f, 1000f, 3000f)
     val curRms = rmsOptions.indexOfFirst { kotlin.math.abs(it - MeterModel.state.rmsIntegrationMs) < 1f }.let { if (it < 0) 2 else it }
     choice(col, "RMS Integration Time", rmsOptions.map { "${it.toInt()} ms" }, curRms) {
         server.sendState(JSONObject().put("rmsIntegrationMs", rmsOptions[it].toDouble()))
     }
-    choice(col, "Readout Type", listOf("Peak Hold", "Peak", "RMS"), Prefs.readout) { Prefs.readout = it }
-    choice(col, "Color", listOf("Green", "Blue", "Mono"), Prefs.levelColor) { Prefs.levelColor = it }
-    col.addView(sectionLabel("더블탭: 피크홀드 · 클립 표시 리셋"))
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("Levels 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+    choice(col, "Readout", listOf("Max Peak", "Peak Hold", "Peak"), Prefs.readout) { Prefs.readout = it }
+    choice(col, "Color", listOf("Grayscale", "Green", "Blue"), Prefs.levelColor) { Prefs.levelColor = it }
+    col.addView(sectionLabel("더블탭: 피크홀드 · Max Peak · 클립 리셋"))
+    dialog("Levels", col)
 }
 
-// ---------------------------------------------------------------- 새 미터 옵션
+// ---------------------------------------------------------------- Spectrum / Spectrogram / Sound Field
 private val avgOptions = listOf(0f to "Real-time", 100f to "100 ms", 300f to "300 ms", 1000f to "1 s", 3000f to "3 s", -1f to "Infinite")
-private val fftOptions = listOf(1024, 2048, 4096, 8192, 16384, 32768)
-private val windowNames = listOf("Hann", "Hamming", "Blackman", "Blackman-Harris", "Flat Top", "Rectangular")
-private val overlapOptions = listOf(0.5f to "50 %", 0.75f to "75 %", 0.875f to "87.5 %")
+private val fftOptions = listOf(1024, 2048, 4096, 8192, 16384)
+private val windowNames = listOf("Hann", "Hamming", "Blackman", "Bartlett", "Kaiser")
+private val overlapOptions = listOf(0.5f to "2x (50 %)", 0.75f to "4x (75 %)", 0.875f to "8x (87.5 %)")
 
-private fun Activity.fftChoices(col: LinearLayout, server: MeterServer) {
-    val st = MeterModel.state
-    choice(col, "Window Size", fftOptions.map { it.toString() }, fftOptions.indexOf(st.fftSize).let { if (it < 0) 3 else it }) {
-        server.sendState(JSONObject().put("fftSize", fftOptions[it]))
+private fun Activity.fftChoices(col: LinearLayout, server: MeterServer, sizeKey: String, overlapKey: String, size: Int, overlap: Float) {
+    choice(col, "FFT Size", fftOptions.map { it.toString() }, fftOptions.indexOf(size).let { if (it < 0) 2 else it }) {
+        server.sendState(JSONObject().put(sizeKey, fftOptions[it]))
     }
-    choice(col, "Window", windowNames, st.windowType) { server.sendState(JSONObject().put("windowType", it)) }
-    choice(col, "Overlap", overlapOptions.map { it.second }, overlapOptions.indexOfFirst { kotlin.math.abs(it.first - st.overlap) < 0.01f }.let { if (it < 0) 1 else it }) {
-        server.sendState(JSONObject().put("overlap", overlapOptions[it].first.toDouble()))
+    choice(col, "Overlap", overlapOptions.map { it.second }, overlapOptions.indexOfFirst { kotlin.math.abs(it.first - overlap) < 0.01f }.let { if (it < 0) 0 else it }) {
+        server.sendState(JSONObject().put(overlapKey, overlapOptions[it].first.toDouble()))
     }
 }
 
@@ -229,28 +272,42 @@ fun Activity.showSpectrumOptions(server: MeterServer) {
     choice(col, "Spectrum Type", listOf("Linear", "1/3 Octave", "Full Octave", "Critical Bands"), st.spectrumType) {
         server.sendState(JSONObject().put("spectrumType", it))
     }
-    choice(col, "Average Time", avgOptions.map { it.second }, avgOptions.indexOfFirst { kotlin.math.abs(it.first - st.spectrumAvgMs) < 1f }.let { if (it < 0) 2 else it }) {
+    choice(col, "Average Time", avgOptions.map { it.second }, avgOptions.indexOfFirst { kotlin.math.abs(it.first - st.spectrumAvgMs) < 1f }.let { if (it < 0) 0 else it }) {
         server.sendState(JSONObject().put("spectrumAvgMs", avgOptions[it].first.toDouble()))
     }
     check(col, "Show Peak Hold", Prefs.specShowPeak) { Prefs.specShowPeak = it }
-    choice(col, "Peak Hold Time", Prefs.peakHoldNames.toList(), Prefs.specPeakIdx) { Prefs.specPeakIdx = it }
-    fftChoices(col, server)
-    choice(col, "표시 범위", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("Spectrum 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+    choice(col, "Peak Hold Time (ms)", Prefs.peakHoldNames.toList(), Prefs.specPeakIdx) { Prefs.specPeakIdx = it }
+    fftChoices(col, server, "fftSize", "overlap", st.fftSize, st.overlap)
+    choice(col, "Window", windowNames, st.windowType) { server.sendState(JSONObject().put("windowType", it)) }
+    col.addView(sectionLabel("표시"))
+    choice(col, "dB Range (오른쪽 위 버튼과 같음)", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
+    choice(col, "Smoothing", listOf("없음", "1/12 oct", "1/6 oct", "1/3 oct"), Prefs.specSmooth) { Prefs.specSmooth = it }
+    check(col, "에너지 집중 대역 표시 (빨간 띠)", Prefs.specEnergy) { Prefs.specEnergy = it }
+    check(col, "워터폴 히스토리 (패널이 충분히 높을 때)", Prefs.specWaterfall) { Prefs.specWaterfall = it }
+    dialog("Spectrum", col)
 }
 
 fun Activity.showSpectrogramOptions(server: MeterServer) {
     val col = column()
-    choice(col, "Perspective", listOf("2D", "3D (경량 워터폴)"), Prefs.sgMode) { Prefs.sgMode = it }
-    choice(col, "Color", listOf("Hot", "Ice", "Gray"), Prefs.sgColor) { Prefs.sgColor = it }
-    choice(col, "Scroll Speed (2D)", listOf("빠름", "보통", "느림"), Prefs.sgSpeed) { Prefs.sgSpeed = it }
-    choice(col, "3D 카메라", listOf("Front", "Diagonal", "Side"), Prefs.sgCamera) { Prefs.sgCamera = it }
-    choice(col, "바닥 레벨", listOf("−80 dB", "−100 dB", "−120 dB"), Prefs.sgFloor) { Prefs.sgFloor = it }
-    col.addView(sectionLabel("FFT (Spectrum과 공유)"))
-    fftChoices(col, server)
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("Spectrogram 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+    val st = MeterModel.state
+    choice(col, "Perspective", listOf("2D", "3D"), Prefs.sgMode) { Prefs.sgMode = it }
+    choice(col, "Color", SgPalette.names, Prefs.sgColor) { Prefs.sgColor = it }
+    choice(col, "Scroll Speed", listOf("Max Info", "Fast", "Medium", "Slow"), Prefs.sgSpeed) { Prefs.sgSpeed = it }
+    choice(col, "2D 방향", listOf("주파수 가로 · 시간 ↓", "주파수 세로 · 시간 →"), Prefs.sgOrient) { Prefs.sgOrient = it }
+    choice(col, "Floor", listOf("−80 dB", "−100 dB", "−120 dB"), Prefs.sgFloor) { Prefs.sgFloor = it }
+    col.addView(sectionLabel("3D"))
+    choice(col, "Camera", SpectrogramView.CAMERAS.toList(), Prefs.sgCamera) { Prefs.sgCamera = it }
+    val zooms = listOf(1.6f, 2f, 2.4f, 3f, 3.6f)
+    choice(col, "Zoom", zooms.map { String.format(Locale.US, "%.1f", it) }, zooms.indexOfFirst { kotlin.math.abs(it - Prefs.sgZoom) < 0.05f }.let { if (it < 0) 2 else it }) { Prefs.sgZoom = zooms[it] }
+    val heights = listOf(0.2f, 0.333f, 0.5f, 0.7f)
+    choice(col, "Height", listOf("Low", "Medium", "High", "Max"), heights.indexOfFirst { kotlin.math.abs(it - Prefs.sgHeight) < 0.01f }.let { if (it < 0) 1 else it }) { Prefs.sgHeight = heights[it] }
+    val hist = listOf(4f, 8f, 12f, 16f)
+    choice(col, "History Length", hist.map { "${it.toInt()} s" }, hist.indexOfFirst { kotlin.math.abs(it - Prefs.sgHistory) < 0.1f }.let { if (it < 0) 1 else it }) { Prefs.sgHistory = hist[it] }
+    choice(col, "Level of Detail", listOf("Low", "Medium", "High (무거움)"), Prefs.sgLod) { Prefs.sgLod = it }
+    col.addView(sectionLabel("FFT (Spectrogram 전용)"))
+    fftChoices(col, server, "sgFftSize", "sgOverlap", st.sgFftSize, st.sgOverlap)
+    col.addView(sectionLabel("2D: 손가락을 대면 주파수·시간·dB 표시 · 3D: 드래그 회전, 핀치 확대"))
+    dialog("Spectrogram", col)
 }
 
 fun Activity.showSoundFieldOptions(server: MeterServer) {
@@ -260,10 +317,8 @@ fun Activity.showSoundFieldOptions(server: MeterServer) {
         server.sendState(JSONObject().put("polarDetection", it))
     }
     col.addView(sectionLabel("미터를 탭하면 잔상이 지워집니다. 클립된 샘플은 빨간 점."))
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("Sound Field 옵션").setView(col).setPositiveButton("닫기", null).show()
+    dialog("Sound Field", col)
 }
-
 
 /** 앱 설정 (헤더 ⚙): 성능 */
 fun Activity.showAppSettings(onChanged: () -> Unit) {
@@ -271,7 +326,6 @@ fun Activity.showAppSettings(onChanged: () -> Unit) {
     col.addView(sectionLabel("성능 — R9은 발열이 쌓이면 느려지거나 멈춥니다"))
     check(col, "60fps로 그리기 (기본 30fps, 켜면 발열 증가)", Prefs.fps60) { Prefs.fps60 = it; onChanged() }
     check(col, "저지연 WiFi (끊김이 있을 때만 켜세요, 전력 사용 증가)", Prefs.lowLatencyWifi) { Prefs.lowLatencyWifi = it; onChanged() }
-    col.addView(sectionLabel("패널이 많을수록 무거워집니다. 자주 보는 패널만 레이아웃에 두는 것을 권장합니다."))
-    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("앱 설정").setView(col).setPositiveButton("닫기", null).show()
+    col.addView(sectionLabel("패널 조합은 위쪽 레이아웃 이름을 누르면 바꿀 수 있습니다."))
+    dialog("앱 설정", col)
 }
