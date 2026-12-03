@@ -13,9 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: EBU 3341/3342 + True Peak tests
+      - name: EBU 3341/3342, True Peak, Spectrum, Sound Field tests
         working-directory: engine/tests
-        run: g++ -std=c++17 -O2 -I.. test_engine.cpp ../LoudnessEngine.cpp -o test && ./test
+        run: |
+          g++ -std=c++17 -O2 -I.. test_engine.cpp ../LoudnessEngine.cpp -o test && ./test
+          g++ -std=c++17 -O2 -I.. test_analyzers.cpp ../Analyzers.cpp -o ta && ./ta
 
   vst3-windows:
     runs-on: windows-latest

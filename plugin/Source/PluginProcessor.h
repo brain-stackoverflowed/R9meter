@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AudioFifo.h"
 #include "MeterService.h"
+#include "AdbHelper.h"
 
 class R9MeterProcessor : public juce::AudioProcessor
 {
@@ -35,6 +36,12 @@ public:
 
     void setTarget (const juce::String& host, int port); // 전역 저장 포함
     MeterService& getService() noexcept { return service; }
+    AdbHelper& getAdb() noexcept { return adbHelper; }
+
+    // 레이아웃 프리셋: PC 전체에서 공유 (모든 세션/인스턴스)
+    void setLayouts (const juce::var& layouts);
+    void setAdbPath (const juce::String& path);
+    void saveGlobal (const juce::String& key, const juce::var& value);
 
     // Insight의 "Export Loudness CSV" 형식 (0.5초 간격, 절대값)
     juce::String buildLoudnessCsv() const;
@@ -44,6 +51,8 @@ private:
 
     AudioFifo fifo;
     MeterService service { fifo };
+    AdbHelper adbHelper;
+    juce::CriticalSection propsLock;
     bool wasPlaying = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (R9MeterProcessor)

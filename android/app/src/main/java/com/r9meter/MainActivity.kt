@@ -1,7 +1,8 @@
 package com.r9meter
 
 import android.app.Activity
-import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Choreographer
@@ -11,37 +12,48 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager2.widget.ViewPager2
 import com.r9meter.model.MeterModel
 import com.r9meter.net.MeterServer
 import com.r9meter.ui.Col
 import com.r9meter.ui.HistoryView
+import com.r9meter.ui.LayoutHost
 import com.r9meter.ui.LevelsView
 import com.r9meter.ui.LoudnessView
+import com.r9meter.ui.MeterView
 import com.r9meter.ui.Prefs
+import com.r9meter.ui.SoundFieldView
+import com.r9meter.ui.SpectrogramView
+import com.r9meter.ui.SpectrumView
 import com.r9meter.ui.makeButton
 import com.r9meter.ui.showHistoryOptions
 import com.r9meter.ui.showLevelsOptions
 import com.r9meter.ui.showLoudnessOptions
+import com.r9meter.ui.showSoundFieldOptions
+import com.r9meter.ui.showSpectrogramOptions
+import com.r9meter.ui.showSpectrumOptions
 import com.r9meter.ui.showTargetsDialog
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class MainActivity : Activity(), Choreographer.FrameCallback {
     private val server = MeterServer()
-    private lateinit var pager: ViewPager2
+    private lateinit var host: LayoutHost
     private lateinit var status: TextView
+    private lateinit var layoutName: TextView
     private lateinit var presetBtn: TextView
     private lateinit var pauseBtn: TextView
     private lateinit var holdBtn: TextView
-    private val tabs = ArrayList<TextView>()
-    private val pageMeters = ArrayList<List<View>>() // 페이지별로 매 프레임 다시 그릴 뷰
+    private var wifiLock: WifiManager.WifiLock? = null
     private var lastHeader = ""
     private var frameCount = 0
+    private var lastFrameNanos = 0L
+    private var lastLayoutsSeq = -1L
+    private var layouts: JSONObject = JSONObject()
+    private var activeLayout = 0
 
     private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
 
@@ -50,130 +62,104 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         Prefs.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Col.BG)
-        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Col.BG) }
 
-        // ---- 헤더: 연결 상태 / 프리셋 / Reset / Pause / Hold ----
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10f), dp(8f), dp(10f), dp(6f))
-        }
-        status = TextView(this).apply { setTextColor(Col.DIM); textSize = 13f }
-        presetBtn = makeButton("EBU R128") { showTargetsDialog(server) }
+        // 1줄: 연결 상태 + 레이아웃 ◀ 이름 ▶
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10f), dp(6f), dp(8f), dp(2f)) }
+        status = TextView(this).apply { setTextColor(Col.DIM); textSize = 12f; maxLines = 1 }
+        top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val prev = makeButton("◀") { switchLayout(-1) }
+        layoutName = TextView(this).apply { setTextColor(Col.TEXT); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(8f), 0, dp(8f), 0); maxLines = 1 }
+        val next = makeButton("▶") { switchLayout(+1) }
+        top.addView(prev)
+        top.addView(layoutName, LinearLayout.LayoutParams(dp(110f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(next)
+        root.addView(top)
+
+        // 2줄: 타깃 프리셋 + Reset / Pause / Hold
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8f), dp(4f), dp(8f), dp(6f)) }
+        presetBtn = makeButton("EBU R128") { showTargetsDialog(server) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         val resetBtn = makeButton("Reset") { server.sendCommand("reset"); MeterModel.history.clear() }
         pauseBtn = makeButton("Pause") { server.sendCommand(if (MeterModel.state.paused) "resume" else "pause") }
-        holdBtn = makeButton("Hold") {
-            server.sendState(org.json.JSONObject().put("hold", !MeterModel.state.hold))
-        }
-        // 1줄: 연결 상태, 2줄: 프리셋(넓게) + Reset / Pause / Hold
-        status.setPadding(dp(10f), dp(8f), dp(10f), 0)
-        root.addView(status)
-        presetBtn.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        header.addView(presetBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        for (b in listOf(resetBtn, pauseBtn, holdBtn)) {
-            header.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        }
-        root.addView(header)
+        holdBtn = makeButton("Hold") { server.sendState(JSONObject().put("hold", !MeterModel.state.hold)) }
+        bar.addView(presetBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (b in listOf(resetBtn, pauseBtn, holdBtn))
+            bar.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        root.addView(bar)
 
-        // ---- 탭 ----
-        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6f), 0, dp(6f), dp(4f)) }
-        listOf("종합", "Loudness", "History", "Levels").forEachIndexed { i, name ->
-            val t = TextView(this).apply {
-                text = name; textSize = 15f; gravity = Gravity.CENTER
-                setPadding(0, dp(8f), 0, dp(8f))
-                setOnClickListener { pager.currentItem = i }
-            }
-            tabs.add(t)
-            tabRow.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(tabRow)
-
-        // ---- 페이지 ----
-        val pages = buildPages()
-        pager = ViewPager2(this).apply {
-            adapter = PagesAdapter(pages)
-            offscreenPageLimit = pages.size
-            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-                override fun onPageSelected(position: Int) = updateTabs(position)
-            })
-        }
-        root.addView(pager, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        host = LayoutHost(this) { id -> createMeter(id) }
+        root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            setMargins(dp(4f), 0, dp(4f), dp(4f))
+        })
         setContentView(root)
-        updateTabs(0)
 
+        // 마지막으로 받은 레이아웃 (없으면 기본값)
+        loadLayouts(Prefs.layoutsJson.ifEmpty { DEFAULT_LAYOUTS })
         server.start()
     }
 
-    private fun buildPages(): List<View> {
-        // 1) 종합: Levels + Loudness 수치 / History
-        val ovLevels = LevelsView(this, compact = true)
-        val ovLoud = LoudnessView(this, compact = true)
-        val ovHist = HistoryView(this, compact = true)
-        val overview = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6f), dp(4f), dp(6f), dp(6f))
-            val top = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            top.addView(ovLevels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f).apply { marginEnd = dp(6f) })
-            top.addView(ovLoud, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.64f))
-            addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.52f))
-            addView(ovHist, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.48f).apply { topMargin = dp(6f) })
-        }
-        pageMeters.add(listOf(ovLevels, ovLoud, ovHist))
-
-        // 2) Loudness 3) History 4) Levels — 각각 전체 화면 + 옵션(⚙) 버튼
-        val loud = LoudnessView(this)
-        val hist = HistoryView(this)
-        val lev = LevelsView(this)
-        pageMeters.add(listOf(loud))
-        pageMeters.add(listOf(hist))
-        pageMeters.add(listOf(lev))
-
-        return listOf(
-            overview,
-            withGear(loud) { showLoudnessOptions(server) },
-            withGear(hist) { showHistoryOptions() },
-            withGear(lev) { showLevelsOptions(server) },
-        )
+    private fun createMeter(id: String): MeterView = when (id) {
+        "loudness" -> LoudnessView(this, false, { showTargetsDialog(server) }, { showLoudnessOptions(server) })
+        "levels" -> LevelsView(this) { showLevelsOptions(server) }
+        "history" -> HistoryView(this) { showHistoryOptions() }
+        "spectrum" -> SpectrumView(this) { showSpectrumOptions(server) }
+        "spectrogram" -> SpectrogramView(this) { showSpectrogramOptions(server) }
+        "soundfield" -> SoundFieldView(this) { showSoundFieldOptions(server) }
+        else -> LoudnessView(this, true, { showTargetsDialog(server) }, { showLoudnessOptions(server) }) // loudnessCompact
     }
 
-    private fun withGear(content: View, onGear: () -> Unit): View = FrameLayout(this).apply {
-        setPadding(dp(6f), dp(4f), dp(6f), dp(6f))
-        addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val gear = makeButton("⚙", onGear).apply { textSize = 18f }
-        addView(gear, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6f), dp(6f), 0) })
+    private fun loadLayouts(json: String) {
+        layouts = runCatching { JSONObject(json) }.getOrElse { JSONObject(DEFAULT_LAYOUTS) }
+        if ((layouts.optJSONArray("presets") ?: JSONArray()).length() == 0) layouts = JSONObject(DEFAULT_LAYOUTS)
+        val n = layouts.optJSONArray("presets")?.length() ?: 1
+        activeLayout = layouts.optInt("active", 0).coerceIn(0, n - 1)
+        applyActive()
     }
 
-    private fun updateTabs(sel: Int) {
-        tabs.forEachIndexed { i, t ->
-            t.setTextColor(if (i == sel) Col.TEXT else Col.DIM)
-            t.background = if (i == sel) GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat(); setColor(0xFF1E232C.toInt())
-            } else null
-        }
+    private fun applyActive() {
+        val p = layouts.optJSONArray("presets")?.optJSONObject(activeLayout) ?: return
+        layoutName.text = p.optString("name", "Layout")
+        host.apply(p)
     }
 
-    // ---- 렌더 루프: 화면 주사율에 맞춰 현재 페이지만 다시 그림 ----
+    private fun switchLayout(delta: Int) {
+        val n = layouts.optJSONArray("presets")?.length() ?: return
+        if (n == 0) return
+        activeLayout = (activeLayout + delta + n) % n
+        layouts.put("active", activeLayout)
+        Prefs.layoutsJson = layouts.toString()
+        applyActive()
+        server.sendState(JSONObject().put("layoutActive", activeLayout)) // PC 플러그인도 기억
+    }
+
+    // ---- 렌더 루프: 바뀐 패널만 다시 그림 ----
     override fun doFrame(frameTimeNanos: Long) {
-        val page = if (::pager.isInitialized) pager.currentItem else 0
-        pageMeters.getOrNull(page)?.forEach { it.invalidate() }
-        if (++frameCount % 10 == 0) updateHeader()
+        val dt = if (lastFrameNanos == 0L) 1f / 60f else ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0.001f, 0.1f)
+        lastFrameNanos = frameTimeNanos
+        if (MeterModel.layoutsSeq != lastLayoutsSeq) {
+            lastLayoutsSeq = MeterModel.layoutsSeq
+            if (MeterModel.layoutsJson.isNotEmpty()) {
+                Prefs.layoutsJson = MeterModel.layoutsJson
+                loadLayouts(MeterModel.layoutsJson)
+            }
+        }
+        for (m in host.visibleMeters) {
+            if (m.needsRedraw()) { m.frameDt = dt; m.invalidate() }
+        }
+        if (++frameCount % 15 == 0) updateHeader()
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     private fun updateHeader() {
         val st = MeterModel.state
         val conn = if (MeterModel.connected) "● 연결됨  ${MeterModel.peer}"
-                   else "○ 대기 중 — PC에서 ${localIp()} : ${MeterServer.DEFAULT_PORT}"
+                   else "○ 대기 — PC에서 ${localIp()} : ${MeterServer.DEFAULT_PORT}"
         val key = "$conn|${MeterModel.presetName}|${st.paused}|${st.hold}"
         if (key == lastHeader) return
         lastHeader = key
         status.text = conn
         status.setTextColor(if (MeterModel.connected) Col.GREEN else Col.DIM)
-        presetBtn.text = MeterModel.presetName
+        presetBtn.text = "⫶  ${MeterModel.presetName}"
         pauseBtn.text = if (st.paused) "Resume" else "Pause"
         pauseBtn.setTextColor(if (st.paused) Col.YELLOW else Col.TEXT)
         holdBtn.setTextColor(if (st.hold) Col.GREEN else Col.DIM)
@@ -191,12 +177,21 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
+        // WiFi 절전 때문에 데이터가 몰려 들어오는 것(끊김) 방지: 저지연 WiFi 모드 (Android 10+)
+        runCatching {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "R9Meter").apply {
+                setReferenceCounted(false); acquire()
+            }
+        }
+        lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     override fun onPause() {
         super.onPause()
         Choreographer.getInstance().removeFrameCallback(this)
+        runCatching { wifiLock?.release() }
     }
 
     override fun onDestroy() {
@@ -217,16 +212,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
     }
 
-    /** 미리 만든 페이지 뷰를 그대로 쓰는 어댑터 (페이지마다 viewType이 달라 재활용되지 않음) */
-    private class PagesAdapter(private val pages: List<View>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        override fun getItemCount() = pages.size
-        override fun getItemViewType(position: Int) = position
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val v = pages[viewType]
-            (v.parent as? ViewGroup)?.removeView(v)
-            v.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            return object : RecyclerView.ViewHolder(v) {}
-        }
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
+    companion object {
+        /** 플러그인 Layouts.h 기본값과 동일 */
+        private const val DEFAULT_LAYOUTS = """{"active":0,"presets":[
+ {"name":"종합","rows":[{"weight":1.1,"split":0.62,"cells":["loudnessCompact","levels"]},{"weight":0.9,"cells":["history"]},{"weight":1.0,"cells":["spectrum"]}]},
+ {"name":"Loudness","rows":[{"weight":1.4,"cells":["loudness"]},{"weight":1.0,"cells":["history"]}]},
+ {"name":"믹스 체크","rows":[{"weight":1.0,"cells":["spectrum"]},{"weight":1.0,"cells":["spectrogram"]},{"weight":1.0,"split":0.62,"cells":["soundfield","levels"]}]},
+ {"name":"전체","rows":[{"weight":1.0,"split":0.62,"cells":["loudnessCompact","levels"]},{"weight":0.8,"cells":["spectrum"]},{"weight":0.9,"split":0.5,"cells":["soundfield","history"]}]}
+]}"""
     }
 }

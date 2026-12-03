@@ -13,6 +13,10 @@
 | 0x03 | LOUDNESS (10 Hz) | `f32 M, S, I, Mmax, LRA, LRAlow, LRAhigh, TPmax(dBTP)` · `f64 elapsedSec` · `u8 flags (bit0 paused, bit1 측정 정지)` · `u32 firstIndex` · `u16 count` · `count × (f32 m, s, i)` |
 | 0x04 | STATE | JSON 설정 전체 + `paused`, `measuring` |
 | 0x05 | HISTORY_RESET | 없음 — 히스토리 비우기 |
+| 0x06 | SPECTRUM (30 Hz) | `u8 type(0 Linear,1 1/3oct,2 oct,3 critical)` · `u16 n` · `f32 fMin, fMax` · (type≠0: `n × f32 center`) · `n × i16 centi-dB` (풀스케일 사인 = 0) |
+| 0x07 | SPECTROGRAM (FFT 프레임마다) | `u16 n` · `f32 fMin, fMax` · `n × u8` (0..255 = −120..0 dB, 로그 간격) |
+| 0x08 | SOUND_FIELD (30 Hz) | `f32 correlation, balance` · `u16 n` · `n × (i16 L, i16 R)` (16384 = 1.0) · `u8 bins` · `bins × u16 polar level` (16384 = 1.0) |
+| 0x09 | LAYOUT | JSON `{active, presets:[{name, rows:[{weight, split, cells:[panelId…]}]}]}` |
 
 접속 직후 순서: `HELLO → STATE → HISTORY_RESET → LOUDNESS(히스토리 전체를 2048포인트씩)`.
 히스토리는 100 ms 간격이며 `firstIndex`는 이어붙일 위치입니다.
@@ -24,4 +28,6 @@
 | 0x81 | SET_STATE | JSON 일부. `{"preset":3}` → 프리셋 적용. 타깃류 값을 따로 바꾸면 Custom(-1) |
 | 0x82 | COMMAND | JSON `{"cmd":"reset" \| "pause" \| "resume"}` |
 
-설정 키: `preset, loudnessTarget, tolerance, peakTarget, lraMin, lraMax, gate("off"|"program"|"dialogue"), rmsIntegrationMs, hold, measureWhenStopped`
+설정 키: `preset, loudnessTarget, tolerance, peakTarget, lraMin, lraMax, gate("off"|"program"|"dialogue"), rmsIntegrationMs, hold, measureWhenStopped, spectrumType, spectrumAvgMs, fftSize, windowType, overlap, polarDetection, layoutActive`
+
+패널 ID: `loudness, loudnessCompact, levels, history, spectrum, spectrogram, soundfield`

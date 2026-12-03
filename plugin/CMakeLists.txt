@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(R9Meter VERSION 0.2.0)
+project(R9Meter VERSION 0.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +31,9 @@ target_sources(R9Meter PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/MeterService.cpp
-    ../engine/LoudnessEngine.cpp)
+    Source/AdbHelper.cpp
+    ../engine/LoudnessEngine.cpp
+    ../engine/Analyzers.cpp)
 
 target_compile_definitions(R9Meter PUBLIC
     JUCE_WEB_BROWSER=0

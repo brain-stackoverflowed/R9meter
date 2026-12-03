@@ -7,7 +7,41 @@ R9MeterProcessor::R9MeterProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     if (auto props = openGlobalSettings())
-        service.setTarget (props->getValue ("host", ""), props->getIntValue ("port", MeterService::defaultPort));
+    {
+        const auto host = props->getValue ("host", "");
+        service.setTarget (host, props->getIntValue ("port", MeterService::defaultPort));
+        adbHelper.setDevice (host);
+        if (props->containsKey ("adbPath"))
+            adbHelper.setAdbPath (props->getValue ("adbPath"));
+        if (props->containsKey ("layouts"))
+            service.setLayouts (juce::JSON::parse (props->getValue ("layouts")));
+        adbHelper.setKeepAlive (props->getBoolValue ("adbKeepAlive", false));
+    }
+
+    // R9에서 레이아웃을 넘기면 PC에도 기억
+    service.onLayoutsChangedByR9 = [this] (const juce::var& l) { saveGlobal ("layouts", juce::JSON::toString (l, true)); };
+}
+
+void R9MeterProcessor::saveGlobal (const juce::String& key, const juce::var& value)
+{
+    const juce::ScopedLock sl (propsLock);
+    if (auto props = openGlobalSettings())
+    {
+        props->setValue (key, value);
+        props->saveIfNeeded();
+    }
+}
+
+void R9MeterProcessor::setLayouts (const juce::var& l)
+{
+    service.setLayouts (l);
+    saveGlobal ("layouts", juce::JSON::toString (service.getLayouts(), true));
+}
+
+void R9MeterProcessor::setAdbPath (const juce::String& path)
+{
+    adbHelper.setAdbPath (path);
+    saveGlobal ("adbPath", path);
 }
 
 std::unique_ptr<juce::PropertiesFile> R9MeterProcessor::openGlobalSettings()
@@ -23,12 +57,9 @@ std::unique_ptr<juce::PropertiesFile> R9MeterProcessor::openGlobalSettings()
 void R9MeterProcessor::setTarget (const juce::String& host, int port)
 {
     service.setTarget (host, port);
-    if (auto props = openGlobalSettings())
-    {
-        props->setValue ("host", host);
-        props->setValue ("port", port);
-        props->saveIfNeeded();
-    }
+    adbHelper.setDevice (host);
+    saveGlobal ("host", host);
+    saveGlobal ("port", port);
 }
 
 void R9MeterProcessor::prepareToPlay (double sampleRate, int)

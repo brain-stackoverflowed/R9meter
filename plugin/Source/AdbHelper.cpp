@@ -1,0 +1,198 @@
+#include "AdbHelper.h"
+
+static juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+
+AdbHelper::AdbHelper() : juce::Thread ("R9 ADB")
+{
+    adbPath = autoDetectAdb();
+    startThread (juce::Thread::Priority::low);
+}
+
+AdbHelper::~AdbHelper()
+{
+    signalThreadShouldExit();
+    notify();
+    stopThread (8000);
+}
+
+juce::String AdbHelper::autoDetectAdb()
+{
+#if JUCE_WINDOWS
+    // Android Studio 기본 설치 위치 → PATH
+    const auto local = juce::File::getSpecialLocation (juce::File::windowsLocalAppData)
+                           .getChildFile ("Android/Sdk/platform-tools/adb.exe");
+    if (local.existsAsFile())
+        return local.getFullPathName();
+    const auto tools = juce::File ("C:/platform-tools/adb.exe");
+    if (tools.existsAsFile())
+        return tools.getFullPathName();
+    return "adb.exe";
+#else
+    return "adb";
+#endif
+}
+
+void AdbHelper::setDevice (const juce::String& ip, int port) { const juce::ScopedLock sl (lock); deviceIp = ip.trim(); devicePort = port; }
+void AdbHelper::setAdbPath (const juce::String& p)          { const juce::ScopedLock sl (lock); adbPath = p.trim().isEmpty() ? autoDetectAdb() : p.trim(); }
+juce::String AdbHelper::getAdbPath() const                   { const juce::ScopedLock sl (lock); return adbPath; }
+juce::String AdbHelper::serial() const                       { const juce::ScopedLock sl (lock); return deviceIp + ":" + juce::String (devicePort); }
+
+juce::StringArray AdbHelper::getLog() const { const juce::ScopedLock sl (lock); return lines; }
+juce::String AdbHelper::getStatusLine() const { const juce::ScopedLock sl (lock); return status; }
+
+void AdbHelper::log (const juce::String& line)
+{
+    const juce::ScopedLock sl (lock);
+    lines.add (juce::Time::getCurrentTime().toString (false, true, true, true) + "  " + line);
+    while (lines.size() > 60) lines.remove (0);
+}
+
+void AdbHelper::push (Job j, juce::File f)
+{
+    {
+        const juce::ScopedLock sl (lock);
+        jobs.add ({ j, f });
+    }
+    notify();
+}
+
+void AdbHelper::testConnection()          { push (Job::test); }
+void AdbHelper::enableWirelessOverUsb()   { push (Job::wireless); }
+void AdbHelper::bringAppToFront()         { push (Job::front); }
+void AdbHelper::installApk (const juce::File& f) { push (Job::install, f); }
+void AdbHelper::installLatestFromGitHub() { push (Job::installLatest); }
+
+juce::String AdbHelper::adb (const juce::StringArray& args, int timeoutMs, int* exitCode)
+{
+    juce::StringArray cmd;
+    cmd.add (getAdbPath());
+    cmd.addArray (args);
+    juce::ChildProcess p;
+    if (! p.start (cmd, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
+    {
+        if (exitCode) *exitCode = -1;
+        return u8 ("adb를 실행할 수 없습니다. ADB 경로를 확인하세요: ") + getAdbPath();
+    }
+    juce::String out;
+    const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
+    char buf[1024];
+    while (p.isRunning() && juce::Time::getMillisecondCounter() < deadline && ! threadShouldExit())
+    {
+        const int n = p.readProcessOutput (buf, sizeof (buf));
+        if (n > 0) out += juce::String::fromUTF8 (buf, n);
+        else juce::Thread::sleep (20);
+    }
+    if (p.isRunning())
+    {
+        p.kill();
+        if (exitCode) *exitCode = -2;
+        return out + u8 (" (시간 초과)");
+    }
+    out += p.readAllProcessOutput();
+    if (exitCode) *exitCode = (int) p.getExitCode();
+    return out.trim();
+}
+
+bool AdbHelper::appIsInFront()
+{
+    const auto out = adb ({ "-s", serial(), "shell", "dumpsys activity activities | grep mResumedActivity" }, 5000);
+    return out.contains (package);
+}
+
+void AdbHelper::run()
+{
+    while (! threadShouldExit())
+    {
+        std::pair<Job, juce::File> job { Job::test, {} };
+        bool has = false;
+        {
+            const juce::ScopedLock sl (lock);
+            if (! jobs.isEmpty()) { job = jobs.removeAndReturn (0); has = true; }
+        }
+
+        if (has)
+        {
+            const auto s = serial();
+            switch (job.first)
+            {
+                case Job::test:
+                {
+                    log (u8 ("연결 테스트: ") + s);
+                    log (adb ({ "connect", s }, 8000));
+                    int code = 0;
+                    const auto state = adb ({ "-s", s, "get-state" }, 5000, &code);
+                    if (state.contains ("device"))
+                    {
+                        const auto model = adb ({ "-s", s, "shell", "getprop ro.product.model" }, 5000);
+                        const auto installed = adb ({ "-s", s, "shell", "pm list packages com.r9meter" }, 5000).contains (package);
+                        log (u8 ("✔ 연결됨 — ") + model + (installed ? u8 (" / R9 Meter 앱 설치됨") : u8 (" / R9 Meter 앱 없음 (설치 필요)")));
+                        const juce::ScopedLock sl (lock);
+                        status = u8 ("ADB: 연결됨 (") + model + ")";
+                    }
+                    else
+                    {
+                        log (u8 ("✘ 연결 실패: ") + state);
+                        log (u8 ("  R9 재부팅 후라면 R9을 안드로이드 모드로 USB 연결하고 'USB로 무선 ADB 켜기'를 누르세요."));
+                        const juce::ScopedLock sl (lock);
+                        status = u8 ("ADB: 연결 안 됨");
+                    }
+                    break;
+                }
+                case Job::wireless:
+                    log (u8 ("USB로 무선 ADB 켜기 (adb -d tcpip 5555)"));
+                    log (adb ({ "-d", "tcpip", "5555" }, 10000));
+                    juce::Thread::sleep (2000);
+                    log (adb ({ "connect", s }, 8000));
+                    break;
+                case Job::front:
+                    adb ({ "connect", s }, 8000);
+                    log (u8 ("앱 띄우기: ") + adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 8000));
+                    break;
+                case Job::install:
+                    log (u8 ("APK 설치: ") + job.second.getFileName());
+                    adb ({ "connect", s }, 8000);
+                    log (adb ({ "-s", s, "install", "-r", job.second.getFullPathName() }, 120000));
+                    break;
+                case Job::installLatest:
+                {
+                    log (u8 ("GitHub 최신 APK 다운로드 중…"));
+                    const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("R9Meter-latest.apk");
+                    tmp.deleteFile();
+                    juce::URL url (latestApkUrl);
+                    auto stream = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
+                                                             .withConnectionTimeoutMs (15000).withNumRedirectsToFollow (8));
+                    if (stream == nullptr) { log (u8 ("✘ 다운로드 실패")); break; }
+                    {
+                        juce::FileOutputStream fos (tmp);
+                        fos.writeFromInputStream (*stream, -1);
+                    }
+                    log (u8 ("다운로드 완료 (") + juce::String (tmp.getSize() / 1024) + " KB), " + u8 ("설치 중…"));
+                    adb ({ "connect", s }, 8000);
+                    log (adb ({ "-s", s, "install", "-r", tmp.getFullPathName() }, 120000));
+                    adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 8000);
+                    break;
+                }
+            }
+            continue;
+        }
+
+        // 자동 유지: 3초마다 확인
+        if (keepAlive.load())
+        {
+            const auto now = juce::Time::currentTimeMillis();
+            if (now - lastKeepAliveMs >= 3000)
+            {
+                lastKeepAliveMs = now;
+                const auto s = serial();
+                if (! adb ({ "-s", s, "get-state" }, 4000).contains ("device"))
+                    adb ({ "connect", s }, 6000);
+                if (! appIsInFront())
+                {
+                    adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 6000);
+                    log (u8 ("자동 유지: 앱이 앞에 없어서 다시 띄움"));
+                }
+            }
+        }
+        wait (keepAlive.load() ? 500 : 2000);
+    }
+}

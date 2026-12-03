@@ -21,11 +21,14 @@
 | Peak 타깃 점선 (Levels) | ✅ |
 | 최대 10채널 / SMPTE·Film 순서 | 엔진 지원, UI는 4차 |
 
-## 2차
+## 2차 ✅ (v0.3)
 
-- Spectrum: Linear / 1/3 Octave / Full Octave / Critical Bands, Average Time, Peak Hold, Window Size/Type, Overlap
-- Spectrogram 2D / 3D
-- Sound Field: Polar Sample / Polar Level / Lissajous, 밸런스, 상관도 미터, 클립 샘플 빨강
+- Spectrum: Linear / 1/3 Octave / Full Octave / Critical Bands, Average Time, Peak Hold, Window Size/Type(6종), Overlap
+- Spectrogram 2D (Hot/Ice/Gray, Scroll Speed) / 3D (경량 워터폴, Front/Diagonal/Side)
+- Sound Field: Polar Sample / Polar Level(Peak/RMS/Envelope) / Lissajous, 밸런스, 상관도, 클립 샘플 빨강, 탭으로 잔상 지우기
+- Insight식 패널 틀(⚙ / 제목 / 최대화), 레이아웃 프리셋 (VST에서 편집 → R9에 push, R9에서 ◀ ▶ 전환)
+- VST ADB 도구: 연결 테스트, USB로 무선 ADB 켜기, 앱 띄우기, 자동 유지, APK/최신 앱 설치
+- 저사양 최적화: 바뀐 패널만 다시 그리기, 그리기 중 할당 제거, 10Hz 값 보간, 저지연 WiFi 잠금
 
 ## 3차
 
@@ -38,4 +41,3 @@
 
 - 서라운드 UI (7.1.2까지), 서라운드 스코프, SMPTE/Film 표시 순서
 - 자동화 출력 (Loudness overflow / Integrated)
-- 레이아웃 프리셋

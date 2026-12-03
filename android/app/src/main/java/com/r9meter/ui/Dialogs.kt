@@ -204,3 +204,61 @@ fun Activity.showLevelsOptions(server: MeterServer) {
     AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
         .setTitle("Levels 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
 }
+
+// ---------------------------------------------------------------- 새 미터 옵션
+private val avgOptions = listOf(0f to "Real-time", 100f to "100 ms", 300f to "300 ms", 1000f to "1 s", 3000f to "3 s", -1f to "Infinite")
+private val fftOptions = listOf(1024, 2048, 4096, 8192, 16384, 32768)
+private val windowNames = listOf("Hann", "Hamming", "Blackman", "Blackman-Harris", "Flat Top", "Rectangular")
+private val overlapOptions = listOf(0.5f to "50 %", 0.75f to "75 %", 0.875f to "87.5 %")
+
+private fun Activity.fftChoices(col: LinearLayout, server: MeterServer) {
+    val st = MeterModel.state
+    choice(col, "Window Size", fftOptions.map { it.toString() }, fftOptions.indexOf(st.fftSize).let { if (it < 0) 3 else it }) {
+        server.sendState(JSONObject().put("fftSize", fftOptions[it]))
+    }
+    choice(col, "Window", windowNames, st.windowType) { server.sendState(JSONObject().put("windowType", it)) }
+    choice(col, "Overlap", overlapOptions.map { it.second }, overlapOptions.indexOfFirst { kotlin.math.abs(it.first - st.overlap) < 0.01f }.let { if (it < 0) 1 else it }) {
+        server.sendState(JSONObject().put("overlap", overlapOptions[it].first.toDouble()))
+    }
+}
+
+fun Activity.showSpectrumOptions(server: MeterServer) {
+    val col = column()
+    val st = MeterModel.state
+    choice(col, "Spectrum Type", listOf("Linear", "1/3 Octave", "Full Octave", "Critical Bands"), st.spectrumType) {
+        server.sendState(JSONObject().put("spectrumType", it))
+    }
+    choice(col, "Average Time", avgOptions.map { it.second }, avgOptions.indexOfFirst { kotlin.math.abs(it.first - st.spectrumAvgMs) < 1f }.let { if (it < 0) 2 else it }) {
+        server.sendState(JSONObject().put("spectrumAvgMs", avgOptions[it].first.toDouble()))
+    }
+    check(col, "Show Peak Hold", Prefs.specShowPeak) { Prefs.specShowPeak = it }
+    choice(col, "Peak Hold Time", Prefs.peakHoldNames.toList(), Prefs.specPeakIdx) { Prefs.specPeakIdx = it }
+    fftChoices(col, server)
+    choice(col, "표시 범위", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Spectrum 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+}
+
+fun Activity.showSpectrogramOptions(server: MeterServer) {
+    val col = column()
+    choice(col, "Perspective", listOf("2D", "3D (경량 워터폴)"), Prefs.sgMode) { Prefs.sgMode = it }
+    choice(col, "Color", listOf("Hot", "Ice", "Gray"), Prefs.sgColor) { Prefs.sgColor = it }
+    choice(col, "Scroll Speed (2D)", listOf("빠름", "보통", "느림"), Prefs.sgSpeed) { Prefs.sgSpeed = it }
+    choice(col, "3D 카메라", listOf("Front", "Diagonal", "Side"), Prefs.sgCamera) { Prefs.sgCamera = it }
+    choice(col, "바닥 레벨", listOf("−80 dB", "−100 dB", "−120 dB"), Prefs.sgFloor) { Prefs.sgFloor = it }
+    col.addView(sectionLabel("FFT (Spectrum과 공유)"))
+    fftChoices(col, server)
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Spectrogram 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+}
+
+fun Activity.showSoundFieldOptions(server: MeterServer) {
+    val col = column()
+    choice(col, "Vectorscope Mode", listOf("Polar Sample", "Polar Level", "Lissajous"), Prefs.sfMode) { Prefs.sfMode = it }
+    choice(col, "Polar Level Detection", listOf("Peak", "RMS", "Envelope"), MeterModel.state.polarDetection) {
+        server.sendState(JSONObject().put("polarDetection", it))
+    }
+    col.addView(sectionLabel("미터를 탭하면 잔상이 지워집니다. 클립된 샘플은 빨간 점."))
+    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle("Sound Field 옵션").setView(col).setPositiveButton("닫기", null).show()
+}

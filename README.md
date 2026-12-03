@@ -59,13 +59,23 @@ cmake --build build --config Release --target R9Meter_VST3
 - R9 IP가 바뀌지 않게 공유기에서 **DHCP 고정 할당**을 해 두면 편합니다.
 - DAW 트랜스포트가 정지돼 있으면 Loudness는 측정하지 않습니다 (Insight와 동일). DAW가 아닌 호스트(예: 시스템 오디오용 VST 호스트)에서 쓸 때는 **"트랜스포트 정지 중에도 측정"**을 켜세요.
 
+### PC 플러그인 창
+
+| 탭 | 내용 |
+|---|---|
+| 연결 | R9 IP, 상태, 프리셋, Reset/Pause/Hold, CSV 내보내기 |
+| 레이아웃 | 화면 배치 프리셋 편집 (행 개수·높이, 칸마다 패널, 좌우 비율) → 바꾸는 즉시 R9에 적용 |
+| ADB | 연결 테스트, USB로 무선 ADB 켜기, R9 앱 띄우기, **자동 유지**(DAC 모드 전환으로 앱이 꺼지면 다시 띄움), APK 설치 / GitHub 최신 앱 설치 |
+
 ### R9 화면 조작
 
 | 위치 | 동작 |
 |---|---|
 | 프리셋 버튼 | Targets 패널: 표준 프리셋 12종, Loudness/Peak 타깃, 허용오차, LRA 범위, Gate |
 | Reset / Pause / Hold | Insight 헤더와 동일 (Hold 끄면 재생 시작마다 리셋) |
-| ⚙ | 페이지별 옵션 (Range/Scale, 트레이스, Peak+RMS/K-System, 피크홀드 시간, RMS 적분시간, Readout, Color) |
+| ◀ 레이아웃 ▶ | 레이아웃 프리셋 전환 |
+| 패널 ⚙ | 패널별 옵션 (Insight와 같은 항목) |
+| 패널 ⤢ | 그 패널만 크게 보기 / 되돌리기 |
 | History | 핀치 = 시간축 확대, 길게 누르기 = 그 시점 수치, 더블탭 = 확대 초기화 |
 | Levels | 더블탭 = 피크홀드/클립 리셋 |
 

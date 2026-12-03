@@ -11,8 +11,8 @@ android {
         applicationId = "com.r9meter"
         minSdk = 29          // FiiO R9: Android 10 이상
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -29,6 +29,4 @@ android {
 }
 
 dependencies {
-    implementation("androidx.viewpager2:viewpager2:1.1.0")
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
 }

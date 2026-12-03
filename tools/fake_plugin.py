@@ -8,6 +8,7 @@ R9에서 프리셋/타깃/Pause/Reset을 누르면 그 명령이 여기 터미�
 import argparse, json, math, random, socket, struct, time
 
 HELLO, LEVELS, LOUDNESS, STATE, HISTORY_RESET = 0x01, 0x02, 0x03, 0x04, 0x05
+SPECTRUM, SPECTROGRAM, SOUND_FIELD = 0x06, 0x07, 0x08
 SET_STATE, COMMAND = 0x81, 0x82
 NAN = float('nan')
 
@@ -72,6 +73,24 @@ def main():
         peaks = [10 ** ((level + 9 + beat + random.uniform(-1.5, 1.5)) / 20) for _ in range(2)]
         rms = [10 ** ((level + beat * 0.3) / 20) for _ in range(2)]
         s.sendall(msg(LEVELS, struct.pack('<B4f', 2, peaks[0], rms[0], peaks[1], rms[1])))
+
+        # 가짜 스펙트럼 (핑크 노이즈 모양 + 흔들림) / 스펙트로그램 / 사운드필드
+        frame_i = int((now - t0) * 60)
+        if frame_i % 2 == 0:
+            pts = [-20 - 9 * math.log2(1 + k / 25) + random.gauss(0, 2) + beat * 2 for k in range(512)]
+            body = struct.pack('<BHff', 0, 512, 20.0, 20000.0) + b''.join(struct.pack('<h', int(max(-150, v) * 100)) for v in pts)
+            s.sendall(msg(SPECTRUM, body))
+            n = 256; corr = 0.7 + random.gauss(0, 0.05)
+            lr = []
+            for _ in range(n):
+                m_ = random.gauss(0, 0.25); sd = random.gauss(0, 0.08)
+                lr += [m_ + sd, m_ - sd]
+            body = struct.pack('<ffH', corr, random.gauss(0, 0.05), n) + b''.join(struct.pack('<h', int(max(-2, min(2, v)) * 16384)) for v in lr)
+            body += struct.pack('<B', 64) + b''.join(struct.pack('<H', int(min(3.9, 0.5 * math.exp(-((b - 32) / 8) ** 2)) * 16384)) for b in range(64))
+            s.sendall(msg(SOUND_FIELD, body))
+        if frame_i % 3 == 0:
+            col = bytes(max(0, min(255, int((pts[k * 2] + 120) * 255 / 120))) for k in range(256))
+            s.sendall(msg(SPECTROGRAM, struct.pack('<Hff', 256, 20.0, 20000.0) + col))
 
         if now >= next_hop and not state['paused']:
             next_hop += 0.1

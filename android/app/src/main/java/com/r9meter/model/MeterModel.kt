@@ -28,6 +28,12 @@ data class PluginState(
     val measureWhenStopped: Boolean = false,
     val paused: Boolean = false,
     val measuring: Boolean = true,
+    val spectrumType: Int = 0,
+    val spectrumAvgMs: Float = 300f,
+    val fftSize: Int = 8192,
+    val windowType: Int = 0,
+    val overlap: Float = 0.75f,
+    val polarDetection: Int = 0,
 ) {
     companion object {
         fun fromJson(o: JSONObject, old: PluginState) = PluginState(
@@ -43,6 +49,12 @@ data class PluginState(
             measureWhenStopped = o.optBoolean("measureWhenStopped", old.measureWhenStopped),
             paused = o.optBoolean("paused", old.paused),
             measuring = o.optBoolean("measuring", old.measuring),
+            spectrumType = o.optInt("spectrumType", old.spectrumType),
+            spectrumAvgMs = o.optDouble("spectrumAvgMs", old.spectrumAvgMs.toDouble()).toFloat(),
+            fftSize = o.optInt("fftSize", old.fftSize),
+            windowType = o.optInt("windowType", old.windowType),
+            overlap = o.optDouble("overlap", old.overlap.toDouble()).toFloat(),
+            polarDetection = o.optInt("polarDetection", old.polarDetection),
         )
     }
 }
@@ -87,6 +99,57 @@ class History {
         synchronized(lock) { block(m, s, i, size) }
 }
 
+/** Spectrum 한 프레임. type 0 = Linear(로그 간격 점), 1~3 = 밴드(centers 사용) */
+class SpectrumFrame(val type: Int, val fMin: Float, val fMax: Float, val centers: FloatArray?, val db: FloatArray)
+
+/** Spectrogram 열 (각 0..255 = -120..0 dB). 최근 2048열 보관 */
+class SpectrogramColumns {
+    private val lock = Any()
+    private val ring = arrayOfNulls<ByteArray>(2048)
+    var total = 0L
+        private set
+    @Volatile var fMin = 20f
+    @Volatile var fMax = 20000f
+
+    fun add(col: ByteArray) = synchronized(lock) { ring[(total % ring.size).toInt()] = col; total++ }
+
+    /** since 이후의 새 열들을 순서대로 넘김. @return 새 total */
+    fun forEachSince(since: Long, block: (ByteArray) -> Unit): Long = synchronized(lock) {
+        val from = maxOf(since, total - ring.size)
+        var k = from
+        while (k < total) { ring[(k % ring.size).toInt()]?.let(block); k++ }
+        total
+    }
+}
+
+/** Sound Field: 점은 화면 프레임 사이에 쌓아두고 한 번에 가져감 */
+class SoundFieldData {
+    private val lock = Any()
+    private var pts = FloatArray(8192)
+    private var n = 0
+    @Volatile var correlation = 0f
+    @Volatile var balance = 0f
+    @Volatile var polar = FloatArray(64)
+    @Volatile var seq = 0L
+
+    fun push(lr: FloatArray, count: Int, corr: Float, bal: Float, polarLevels: FloatArray) {
+        synchronized(lock) {
+            if (n + count * 2 > pts.size) n = 0 // 아무도 안 가져가면 버림
+            System.arraycopy(lr, 0, pts, n, count * 2)
+            n += count * 2
+        }
+        correlation = corr; balance = bal; polar = polarLevels; seq++
+    }
+
+    /** dst에 복사하고 점 개수 반환 */
+    fun take(dst: FloatArray): Int = synchronized(lock) {
+        val c = minOf(n, dst.size)
+        System.arraycopy(pts, 0, dst, 0, c)
+        n = 0
+        c / 2
+    }
+}
+
 object MeterModel {
     const val HOP_SECONDS = 0.1
 
@@ -98,6 +161,16 @@ object MeterModel {
     @Volatile var sampleRate = 48000.0
     @Volatile var channels = 2
     val history = History()
+
+    @Volatile var spectrum: SpectrumFrame? = null
+    @Volatile var spectrumSeq = 0L
+    val spectrogram = SpectrogramColumns()
+    val soundField = SoundFieldData()
+    /** 레이아웃 JSON (플러그인에서 받음) */
+    @Volatile var layoutsJson: String = ""
+    @Volatile var layoutsSeq = 0L
+    @Volatile var loudnessSeq = 0L
+    @Volatile var levelsSeq = 0L
 
     // Levels: 60Hz로 들어오는 피크는 화면 프레임 사이에서 최대값으로 모아둠
     private val levelLock = Any()
@@ -116,6 +189,7 @@ object MeterModel {
         }
         rms = rmsValues
         lastLevelsNanos = System.nanoTime()
+        levelsSeq++
     }
 
     /** 마지막 호출 이후 채널별 최대 true-peak (선형). */

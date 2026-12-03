@@ -2,6 +2,8 @@
 #include <juce_core/juce_core.h>
 #include "AudioFifo.h"
 #include "MeterSettings.h"
+#include "Layouts.h"
+#include "../../engine/Analyzers.h"
 
 // 분석 + 네트워크 스레드.
 //  - FIFO에서 오디오를 꺼내 LoudnessEngine으로 측정
@@ -32,6 +34,11 @@ public:
     void setPaused (bool p) noexcept { paused = p; stateDirty = true; }
     bool isPaused() const noexcept { return paused.load(); }
 
+    // 레이아웃 프리셋 (Layouts.h 형식). 바뀌면 R9에 바로 전송
+    void setLayouts (const juce::var& layouts);
+    juce::var getLayouts() const;
+    std::function<void (const juce::var&)> onLayoutsChangedByR9; // 분석 스레드에서 호출됨
+
     r9::LoudnessSnapshot getSnapshot() const;
     std::vector<r9::HistoryPoint> copyHistory() const;
 
@@ -54,11 +61,26 @@ private:
     void sendState();
     bool sendLoudness();
     void sendLevels();
+    void sendSpectrum();
+    void sendSpectrogram();
+    void sendSoundField();
+    void sendLayouts();
+    void applyAnalyzerSettings (const MeterSettings&);
 
     AudioFifo& fifo;
     r9::LoudnessEngine engine;
     mutable juce::CriticalSection engineLock;   // engine + snapshot/히스토리 복사 보호
     std::vector<std::vector<float>> planar;
+    std::vector<float> mono;
+    r9::SpectrumAnalyzer spectrum;
+    r9::SoundFieldAnalyzer soundField;
+    juce::String analyzerConfigKey;
+    int frameCounter = 0;
+    std::vector<float> scratch, scratch2;
+
+    mutable juce::CriticalSection layoutLock;
+    juce::var layouts;
+    std::atomic<bool> layoutsDirty { true };
 
     std::atomic<double> pendingSampleRate { 0.0 };
     std::atomic<int> pendingChannels { 2 };

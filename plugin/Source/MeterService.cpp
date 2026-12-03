@@ -4,6 +4,7 @@ namespace msg
 {
     // PC → R9
     constexpr int hello = 0x01, levels = 0x02, loudness = 0x03, state = 0x04, historyReset = 0x05;
+    constexpr int spectrum = 0x06, spectrogram = 0x07, soundField = 0x08, layout = 0x09;
     // R9 → PC
     constexpr int setState = 0x81, command = 0x82;
 }
@@ -15,7 +16,11 @@ MeterService::MeterService (AudioFifo& f)
     : juce::Thread ("R9 Meter Service"), fifo (f)
 {
     planar.assign ((size_t) r9::kMaxChannels, std::vector<float> (4096, 0.0f));
+    mono.assign (4096, 0.0f);
     engine.prepare (48000.0, 2);
+    spectrum.prepare (48000.0);
+    soundField.prepare (48000.0);
+    layouts = Layouts::defaults();
     startThread (juce::Thread::Priority::normal);
 }
 
@@ -74,6 +79,32 @@ void MeterService::replaceSettings (const MeterSettings& s)
     stateDirty = true;
 }
 
+void MeterService::setLayouts (const juce::var& l)
+{
+    {
+        const juce::ScopedLock sl (layoutLock);
+        layouts = Layouts::sanitize (l);
+    }
+    layoutsDirty = true;
+}
+
+juce::var MeterService::getLayouts() const
+{
+    const juce::ScopedLock sl (layoutLock);
+    return layouts;
+}
+
+void MeterService::applyAnalyzerSettings (const MeterSettings& s)
+{
+    const auto key = juce::String (s.fftSize) + "/" + juce::String (s.windowType) + "/" + juce::String (s.overlap) + "/" + juce::String (s.spectrumAvgMs);
+    if (key != analyzerConfigKey)
+    {
+        analyzerConfigKey = key;
+        spectrum.configure (s.fftSize, (r9::WindowType) s.windowType, s.overlap, s.spectrumAvgMs);
+    }
+    soundField.setDetection ((r9::SoundFieldAnalyzer::Detection) s.polarDetection);
+}
+
 r9::LoudnessSnapshot MeterService::getSnapshot() const
 {
     const juce::ScopedLock sl (engineLock);
@@ -116,6 +147,8 @@ void MeterService::processAudio()
         if (std::abs (sr - engine.getSampleRate()) > 0.5 || ch != engine.getNumChannels())
         {
             engine.prepare (sr, ch);
+            spectrum.prepare (sr);
+            soundField.prepare (sr);
             didReset = true;
         }
     }
@@ -127,6 +160,7 @@ void MeterService::processAudio()
         const juce::ScopedLock sl (engineLock);
         engine.setGate (s.gate);
         engine.setRmsIntegrationMs (s.rmsIntegrationMs);
+        applyAnalyzerSettings (s);
     }
 
     const auto s = getSettings();
@@ -171,6 +205,16 @@ void MeterService::processAudio()
         const int n = fifo.pop (planar, 4096);
         if (n <= 0) break;
         engine.process (ptrs, chs, n);
+
+        // Spectrum은 채널 평균, Sound Field는 L/R (모노면 같은 신호)
+        for (int i = 0; i < n; ++i)
+        {
+            float m = 0.0f;
+            for (int c = 0; c < chs; ++c) m += planar[(size_t) c][(size_t) i];
+            mono[(size_t) i] = m / (float) juce::jmax (1, chs);
+        }
+        spectrum.process (mono.data(), n);
+        soundField.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         lastAudioMs = juce::Time::getMillisecondCounterHiRes();
     }
 }
@@ -230,6 +274,7 @@ bool MeterService::ensureConnected()
     // 접속 직후: 인사 → 상태 → 히스토리 전체 재전송
     sendHello();
     sendState();
+    layoutsDirty = true;
     sendMessage (msg::historyReset, nullptr, 0, true);
     historySent = 0;
     return socket != nullptr;
@@ -247,10 +292,92 @@ void MeterService::handleNetwork()
         sendState();
     if (socket == nullptr) return;
 
+    if (layoutsDirty.exchange (false))
+        sendLayouts();
+    if (socket == nullptr) return;
+
     sendLoudness();
     if (socket == nullptr) return;
 
     sendLevels();
+    if (socket == nullptr) return;
+
+    // 스펙트로그램: 새 FFT 프레임마다 (Pause 중에는 멈춤 — Insight와 동일)
+    const bool newFft = spectrum.takeNewFrame();
+    if (newFft && ! paused.load())
+        sendSpectrogram();
+
+    // Spectrum / Sound Field: 30 Hz
+    if ((++frameCounter & 1) == 0)
+    {
+        sendSpectrum();
+        sendSoundField();
+    }
+}
+
+void MeterService::sendLayouts()
+{
+    sendJson (msg::layout, getLayouts());
+}
+
+static void writeCentiDb (juce::MemoryOutputStream& out, float db)
+{
+    out.writeShort ((short) juce::jlimit (-15000, 3000, (int) std::lround (db * 100.0f)));
+}
+
+void MeterService::sendSpectrum()
+{
+    const auto s = getSettings();
+    const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, spectrum.getSampleRate() * 0.5);
+    juce::MemoryOutputStream out (2048);
+    out.writeByte ((char) s.spectrumType);
+    if (s.spectrumType == 0)
+    {
+        spectrum.linearSpectrum (512, fMin, fMax, scratch);
+        out.writeShort ((short) scratch.size());
+        out.writeFloat (fMin);
+        out.writeFloat (fMax);
+    }
+    else
+    {
+        spectrum.bandSpectrum ((r9::SpectrumType) s.spectrumType, scratch2, scratch);
+        out.writeShort ((short) scratch.size());
+        out.writeFloat (fMin);
+        out.writeFloat (fMax);
+        for (float c : scratch2) out.writeFloat (c);
+    }
+    for (float v : scratch) writeCentiDb (out, v);
+    sendMessage (msg::spectrum, out.getData(), out.getDataSize(), false);
+}
+
+void MeterService::sendSpectrogram()
+{
+    const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, spectrum.getSampleRate() * 0.5);
+    spectrum.linearSpectrum (256, fMin, fMax, scratch, false);
+    juce::MemoryOutputStream out (300);
+    out.writeShort ((short) scratch.size());
+    out.writeFloat (fMin);
+    out.writeFloat (fMax);
+    for (float v : scratch) // -120..0 dB → 0..255
+        out.writeByte ((char) (juce::uint8) juce::jlimit (0, 255, (int) std::lround ((v + 120.0f) * 255.0f / 120.0f)));
+    sendMessage (msg::spectrogram, out.getData(), out.getDataSize(), false);
+}
+
+void MeterService::sendSoundField()
+{
+    soundField.takePoints (scratch, 512);
+    juce::MemoryOutputStream out (4096);
+    out.writeFloat (soundField.correlation());
+    out.writeFloat (soundField.balance());
+    const int n = (int) scratch.size() / 2;
+    out.writeShort ((short) n);
+    for (float v : scratch) // 16384 = 1.0 (±2.0까지 표현해서 클립 샘플 구분)
+        out.writeShort ((short) juce::jlimit (-32767, 32767, (int) std::lround (v * 16384.0f)));
+    const auto& polar = soundField.polarLevels();
+    out.writeByte ((char) polar.size());
+    for (float v : polar)
+        out.writeShort ((short) (juce::uint16) juce::jlimit (0, 65535, (int) std::lround (v * 16384.0f)));
+    sendMessage (msg::soundField, out.getData(), out.getDataSize(), false);
 }
 
 bool MeterService::sendMessage (int type, const void* data, size_t size, bool mustSend)
@@ -408,6 +535,17 @@ void MeterService::handleMessage (int type, const juce::MemoryBlock& payload)
     const auto json = juce::JSON::parse (payload.toString());
     if (type == msg::setState)
     {
+        if (json.hasProperty ("layoutActive"))
+        {
+            juce::var copy;
+            {
+                const juce::ScopedLock sl (layoutLock);
+                if (auto* o = layouts.getDynamicObject())
+                    o->setProperty ("active", (int) json["layoutActive"]);
+                copy = layouts;
+            }
+            if (onLayoutsChangedByR9) onLayoutsChangedByR9 (copy);
+        }
         updateSettings (json);
     }
     else if (type == msg::command)

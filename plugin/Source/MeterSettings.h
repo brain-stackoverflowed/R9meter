@@ -48,6 +48,15 @@ struct MeterSettings
     bool hold = true;
     bool measureWhenStopped = false;     // 트랜스포트 정지 중에도 측정 (DAW 밖 호스트용)
 
+    // Spectrum / Spectrogram (Insight의 Spectrum 옵션)
+    int spectrumType = 0;                // 0 Linear, 1 1/3 Octave, 2 Full Octave, 3 Critical Bands
+    float spectrumAvgMs = 300.0f;        // 0 = 실시간, -1 = 무한
+    int fftSize = 8192;                  // Window Size
+    int windowType = 0;                  // 0 Hann 1 Hamming 2 Blackman 3 Blackman-Harris 4 Flat Top 5 Rectangular
+    float overlap = 0.75f;               // 0.5 / 0.75 / 0.875
+    // Sound Field
+    int polarDetection = 0;              // 0 Peak 1 RMS 2 Envelope
+
     void applyPreset (int index)
     {
         const auto& ps = loudnessPresets();
@@ -87,6 +96,12 @@ struct MeterSettings
         o->setProperty ("rmsIntegrationMs", rmsIntegrationMs);
         o->setProperty ("hold", hold);
         o->setProperty ("measureWhenStopped", measureWhenStopped);
+        o->setProperty ("spectrumType", spectrumType);
+        o->setProperty ("spectrumAvgMs", spectrumAvgMs);
+        o->setProperty ("fftSize", fftSize);
+        o->setProperty ("windowType", windowType);
+        o->setProperty ("overlap", overlap);
+        o->setProperty ("polarDetection", polarDetection);
         return juce::var (o);
     }
 
@@ -125,6 +140,12 @@ struct MeterSettings
             hold = (bool) v["hold"];
         if (v.hasProperty ("measureWhenStopped"))
             measureWhenStopped = (bool) v["measureWhenStopped"];
+        if (v.hasProperty ("spectrumType"))   spectrumType = juce::jlimit (0, 3, (int) v["spectrumType"]);
+        if (v.hasProperty ("spectrumAvgMs"))  spectrumAvgMs = juce::jlimit (-1.0f, 10000.0f, (float) (double) v["spectrumAvgMs"]);
+        if (v.hasProperty ("fftSize"))        fftSize = juce::jlimit (1024, 32768, (int) v["fftSize"]);
+        if (v.hasProperty ("windowType"))     windowType = juce::jlimit (0, 5, (int) v["windowType"]);
+        if (v.hasProperty ("overlap"))        overlap = juce::jlimit (0.0f, 0.9375f, (float) (double) v["overlap"]);
+        if (v.hasProperty ("polarDetection")) polarDetection = juce::jlimit (0, 2, (int) v["polarDetection"]);
     }
 
     static juce::var presetsAsVar()
