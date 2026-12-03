@@ -60,8 +60,8 @@ public:
         holdToggle.setButtonText (u8 ("Hold (정지해도 값 유지)"));
         holdToggle.onClick = [this] { setBool ("hold", holdToggle.getToggleState()); };
         addAndMakeVisible (holdToggle);
-        stoppedToggle.setButtonText (u8 ("트랜스포트 정지 중에도 측정"));
-        stoppedToggle.onClick = [this] { setBool ("measureWhenStopped", stoppedToggle.getToggleState()); };
+        stoppedToggle.setButtonText (u8 ("정지 중에도 계속 측정 (잔향까지)"));
+        stoppedToggle.onClick = [this] { setBool ("measureStopped", stoppedToggle.getToggleState()); };
         addAndMakeVisible (stoppedToggle);
 
         csvButton.setButtonText (u8 ("Loudness CSV 내보내기"));
@@ -615,6 +615,8 @@ private:
     juce::String lastLog;
 };
 
+#include "ThemeTab.h"
+
 // ============================================================ 에디터
 R9MeterEditor::R9MeterEditor (R9MeterProcessor& p)
     : AudioProcessorEditor (&p)
@@ -623,8 +625,9 @@ R9MeterEditor::R9MeterEditor (R9MeterProcessor& p)
     tabs.addTab (u8 ("연결"), bgCol, new ConnectionTab (p), true);
     tabs.addTab (u8 ("레이아웃"), bgCol, new LayoutTab (p), true);
     tabs.addTab ("ADB", bgCol, new AdbTab (p), true);
+    tabs.addTab (u8 ("테마"), bgCol, new ThemeTab (p), true);
     addAndMakeVisible (tabs);
-    setSize (600, 500);
+    setSize (640, 560);
 }
 
 void R9MeterEditor::paint (juce::Graphics& g) { g.fillAll (bgCol); }

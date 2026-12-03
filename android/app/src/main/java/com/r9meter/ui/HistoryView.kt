@@ -28,8 +28,8 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
     private val timeText = Paints.text(Col.TICK, 11f * d, align = Paint.Align.CENTER)
     private val target = Paints.dashed(0xFFB5B7BA.toInt(), 1.5f * d)
     private val mPaint = Paints.stroke(Col.HIST_M, 1.2f * d)
-    private val sPaint = Paints.stroke(Col.TEXT, 1.6f * d)
-    private val iPaint = Paints.stroke(Col.GREEN, 2.4f * d)
+    private val sPaint = Paints.stroke(Col.HIST_S, 1.6f * d)
+    private val iPaint = Paints.stroke(Col.HIST_I, 2.4f * d)
     private val overPaint = Paints.stroke(Col.RED, 2.4f * d)
     private val cursorLine = Paints.stroke(Col.TEXT, 1f * d)
     private val cursorBox = Paints.fill(0xE8181B21.toInt())
@@ -37,6 +37,8 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
     private val minorGrid = Paints.stroke(Col.GUIDE, 1f * d)
     private val pathA = Path()
     private val pathB = Path()
+    private var bv = FloatArray(1024)
+    private var bx = FloatArray(1024)
     private val r = RectF()
 
     private val yLo = -60f
@@ -83,7 +85,11 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
     override fun needsRedraw() = dirty || MeterModel.history.size != lastSize || MeterModel.state !== lastState || layoutOrPrefsChanged()
 
     private fun totalSeconds() = MeterModel.history.size * MeterModel.HOP_SECONDS
-    private fun autoWindow() = totalSeconds().coerceIn(30.0, 600.0)
+    /** 자동 시간폭은 단계로만 바뀜 (매 점마다 폭이 바뀌면 전체가 출렁임) */
+    private fun autoWindow(): Double {
+        val t = totalSeconds()
+        return AUTO_STEPS.firstOrNull { it >= t } ?: 600.0
+    }
 
     override fun onDraw(c: Canvas) {
         dirty = false
@@ -137,32 +143,40 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
 
             c.save()
             c.clipRect(left, top, right, bottom)
-            fun trace(arr: FloatArray, normal: Paint, limit: Float, peak: Boolean) {
+            // 점 묶음(버킷)을 절대 인덱스에 고정 → 새 점이 들어와도 기존 버킷 내용이 그대로라 선이 떨리지 않음
+            val bucket = idxPerPx * 2.0                 // 2 px마다 한 점
+            fun trace(arr: FloatArray, normal: Paint, limit: Float, smooth: Boolean) {
                 pathA.reset(); pathB.reset()
+                val j0: Long; val j1: Long
+                if (bucket >= 1.0) { j0 = kotlin.math.floor(max(0.0, startIdx) / bucket).toLong(); j1 = kotlin.math.ceil(size / bucket).toLong() }
+                else { j0 = max(0.0, kotlin.math.floor(startIdx)).toLong(); j1 = size.toLong() }
+                val cnt = (j1 - j0).toInt().coerceIn(0, 4096)
+                if (bv.size < cnt) { bv = FloatArray(cnt + 64); bx = FloatArray(cnt + 64) }
+                for (q in 0 until cnt) {
+                    val jj = j0 + q
+                    val a: Int; val b: Int; val centre: Double
+                    if (bucket >= 1.0) { a = (jj * bucket).toInt(); b = max(a + 1, ((jj + 1) * bucket).toInt()); centre = (jj + 0.5) * bucket }
+                    else { a = jj.toInt(); b = a + 1; centre = jj + 0.5 }
+                    var sum = 0f; var n = 0
+                    var k = max(0, a); val end = min(size, b)
+                    while (k < end) { val v = arr[k]; if (v.isValid()) { sum += v; n++ }; k++ }
+                    bv[q] = if (n > 0) sum / n else Float.NaN
+                    bx[q] = left + ((centre - startIdx) / idxPerPx).toFloat()
+                }
                 var prevX = 0f; var prevY = 0f; var havePrev = false
-                var px = 0
-                val wpx = plotW.toInt()
-                while (px <= wpx) {
-                    val a = (startIdx + px * idxPerPx).toInt()
-                    val b = (startIdx + (px + 1) * idxPerPx).toInt().coerceAtLeast(a + 1)
-                    var value = Float.NaN
-                    var k = max(0, a)
-                    val end = min(size, b)
-                    while (k < end) {
-                        val x = arr[k]
-                        if (x.isValid() && (value.isNaN() || (peak && x > value))) value = x
-                        if (!peak && value.isValid()) break
-                        k++
+                for (q in 0 until cnt) {
+                    var v = bv[q]
+                    if (smooth && v.isValid()) {   // Momentary: 앞뒤 점과 가볍게 섞어 자글거림 제거
+                        val p0 = if (q > 0) bv[q - 1] else v; val p1 = if (q < cnt - 1) bv[q + 1] else v
+                        if (p0.isValid() && p1.isValid()) v = 0.25f * p0 + 0.5f * v + 0.25f * p1
                     }
-                    if (value.isValid()) {
-                        val x = left + px; val y = yOf(value)
-                        if (havePrev) {
-                            val p = if (!limit.isNaN() && value > limit) pathB else pathA
-                            p.moveTo(prevX, prevY); p.lineTo(x, y)
-                        }
-                        prevX = x; prevY = y; havePrev = true
-                    } else havePrev = false
-                    px++
+                    if (!v.isValid()) { havePrev = false; continue }
+                    val x = bx[q]; val y = yOf(v)
+                    if (havePrev) {
+                        val p = if (!limit.isNaN() && v > limit) pathB else pathA
+                        p.moveTo(prevX, prevY); p.lineTo(x, y)
+                    }
+                    prevX = x; prevY = y; havePrev = true
                 }
                 c.drawPath(pathA, normal)
                 c.drawPath(pathB, overPaint)
@@ -196,6 +210,8 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
             }
         }
     }
+
+    companion object { private val AUTO_STEPS = doubleArrayOf(30.0, 60.0, 120.0, 300.0, 600.0) }
 
     private fun niceStep(raw: Double): Double {
         val steps = doubleArrayOf(0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0)

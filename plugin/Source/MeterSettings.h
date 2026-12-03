@@ -46,7 +46,7 @@ struct MeterSettings
     r9::Gate gate = r9::Gate::program;
     float rmsIntegrationMs = 300.0f;
     bool hold = true;
-    bool measureWhenStopped = false;     // 트랜스포트 정지 중에도 측정 (DAW 밖 호스트용)
+    bool measureWhenStopped = true;      // 정지 중에도 계속 측정 (잔향까지 보이게). 키 이름 "measureStopped" (예전 false 값은 무시)
 
     // Spectrum / Spectrogram (Insight의 Spectrum 옵션)
     int spectrumType = 0;                // 0 Linear, 1 1/3 Octave, 2 Full Octave, 3 Critical Bands
@@ -100,7 +100,7 @@ struct MeterSettings
         o->setProperty ("gate", gateName (gate));
         o->setProperty ("rmsIntegrationMs", rmsIntegrationMs);
         o->setProperty ("hold", hold);
-        o->setProperty ("measureWhenStopped", measureWhenStopped);
+        o->setProperty ("measureStopped", measureWhenStopped);
         o->setProperty ("spectrumType", spectrumType);
         o->setProperty ("spectrumAvgMs", spectrumAvgMs);
         o->setProperty ("fftSize", fftSize);
@@ -147,8 +147,8 @@ struct MeterSettings
             rmsIntegrationMs = juce::jlimit (10.0f, 5000.0f, (float) (double) v["rmsIntegrationMs"]);
         if (v.hasProperty ("hold"))
             hold = (bool) v["hold"];
-        if (v.hasProperty ("measureWhenStopped"))
-            measureWhenStopped = (bool) v["measureWhenStopped"];
+        if (v.hasProperty ("measureStopped"))
+            measureWhenStopped = (bool) v["measureStopped"];
         if (v.hasProperty ("spectrumType"))   spectrumType = juce::jlimit (0, 3, (int) v["spectrumType"]);
         if (v.hasProperty ("spectrumAvgMs"))  spectrumAvgMs = juce::jlimit (-1.0f, 10000.0f, (float) (double) v["spectrumAvgMs"]);
         if (v.hasProperty ("fftSize"))        fftSize = juce::jlimit (1024, 32768, (int) v["fftSize"]);

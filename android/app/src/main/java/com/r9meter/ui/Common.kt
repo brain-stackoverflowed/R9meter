@@ -13,27 +13,31 @@ import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.log10
 
-/** Insight 2 스타일 색 — 파란 기 없는 중립 회색 */
+/** 현재 테마 색 (Themes.apply가 채움). 기본값 = Insight 테마 */
 object Col {
-    const val BG = 0xFF111214.toInt()
-    const val PANEL = 0xFF16181B.toInt()
-    const val PANEL_BORDER = 0xFF2A2C30.toInt()
-    const val TROUGH = 0xFF23262A.toInt()
-    const val GRID = 0xFF2C2F33.toInt()
-    const val GUIDE = 0xFF33363B.toInt()
-    const val TICK = 0xFF8A8D92.toInt()
-    const val TEXT = 0xFFEAEAEA.toInt()
-    const val DIM = 0xFF8E9196.toInt()
-    const val BUTTON = 0xFF2A2C30.toInt()
-    const val RED = 0xFFFF4D6A.toInt()
-    const val YELLOW = 0xFFF5D10C.toInt()
-    const val GREEN = 0xFF3CC274.toInt()
-    const val LEVEL = 0xFFBDBFC2.toInt()
-    const val TROUGH_YELLOW = 0xFF26241A.toInt()
-    const val TROUGH_RED = 0xFF281C20.toInt()
-    const val HIST_M = 0xFF6E7176.toInt()
-    const val PLOT = 0xFF131417.toInt()
-    const val FILL = 0xFF2B2E33.toInt()
+    @JvmField var BG = 0xFF111214.toInt()
+    @JvmField var PANEL = 0xFF16181B.toInt()
+    @JvmField var PANEL_BORDER = 0xFF2A2C30.toInt()
+    @JvmField var TROUGH = 0xFF23262A.toInt()
+    @JvmField var GRID = 0xFF2C2F33.toInt()
+    @JvmField var GUIDE = 0xFF33363B.toInt()
+    @JvmField var TICK = 0xFF8A8D92.toInt()
+    @JvmField var TEXT = 0xFFEAEAEA.toInt()
+    @JvmField var DIM = 0xFF8E9196.toInt()
+    @JvmField var BUTTON = 0xFF2A2C30.toInt()
+    @JvmField var ACCENT = 0xFF3CC274.toInt()
+    @JvmField var RED = 0xFFFF4D6A.toInt()
+    @JvmField var YELLOW = 0xFFF5D10C.toInt()
+    @JvmField var GREEN = 0xFF3CC274.toInt()
+    @JvmField var LEVEL = 0xFFBDBFC2.toInt()
+    @JvmField var LINE = 0xFFEAEAEA.toInt()
+    @JvmField var TROUGH_YELLOW = 0xFF26241A.toInt()
+    @JvmField var TROUGH_RED = 0xFF281C20.toInt()
+    @JvmField var HIST_M = 0xFF6E7176.toInt()
+    @JvmField var HIST_S = 0xFFEAEAEA.toInt()
+    @JvmField var HIST_I = 0xFF3CC274.toInt()
+    @JvmField var PLOT = 0xFF131417.toInt()
+    @JvmField var FILL = 0xFF2B2E33.toInt()
 }
 
 /** 화면 표시 전용 설정 (R9 앱에만 저장). 계산에 영향을 주는 설정은 플러그인에 있음. */
@@ -75,7 +79,13 @@ object Prefs {
     var specPeakIdx: Int get() = int("specPeakIdx2", 2); set(v) = setInt("specPeakIdx2", v)
     var specRange: Int get() = int("specRange2", 2); set(v) = setInt("specRange2", v)    // 0 60 1 90 2 120 dB
     var specSmooth: Int get() = int("specSmooth", 2); set(v) = setInt("specSmooth", v)   // 0 없음 1 1/12 2 1/6 3 1/3 옥타브
-    var specEnergy: Boolean get() = bool("specEnergy", true); set(v) = setBool("specEnergy", v)
+    /** 에너지 집중 표시: 0 끔 1 약하게(+9 dB) 2 보통(+6 dB) 3 강하게(+4 dB) */
+    var specEnergyLevel: Int get() = int("specEnergyLevel", 1); set(v) = setInt("specEnergyLevel", v)
+    /** 기준 기울기: 0 −3 dB/oct (핑크) 1 −4.5 dB/oct (일반 믹스) 2 −6 dB/oct */
+    var specTilt: Int get() = int("specTilt", 1); set(v) = setInt("specTilt", v)
+    /** 평균 시간: 0 1초 1 3초 2 10초 */
+    var specEnergySec: Int get() = int("specEnergySec", 1); set(v) = setInt("specEnergySec", v)
+    var specEnergyRef: Boolean get() = bool("specEnergyRef", false); set(v) = setBool("specEnergyRef", v)
     var specWaterfall: Boolean get() = bool("specWaterfall", true); set(v) = setBool("specWaterfall", v)
 
     // Spectrogram (표시)
@@ -92,6 +102,11 @@ object Prefs {
 
     // Sound Field (표시)
     var sfMode: Int get() = int("sfMode", 0); set(v) = setInt("sfMode", v)       // 0 Polar Sample 1 Polar Level 2 Lissajous
+
+    // 테마
+    var theme: String get() = sp.getString("theme", "Insight") ?: "Insight"; set(v) { sp.edit().putString("theme", v).apply(); version++ }
+    /** PC 플러그인에서 받은 사용자 테마 (JSON 배열) */
+    var customThemes: String get() = sp.getString("customThemes", "[]") ?: "[]"; set(v) { sp.edit().putString("customThemes", v).apply() }
 
     // 성능
     var fps60: Boolean get() = bool("fps60", false); set(v) = setBool("fps60", v)

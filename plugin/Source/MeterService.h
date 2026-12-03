@@ -44,6 +44,11 @@ public:
     juce::var getLayouts() const;
     std::function<void (const juce::var&)> onLayoutsChangedByR9; // 분석 스레드에서 호출됨
 
+    // 테마 {"active": 이름, "custom": [테마...]}. 바뀌면 R9에 전송
+    void setThemes (const juce::var& themes);
+    juce::var getThemes() const;
+    std::function<void (const juce::var&)> onThemesChangedByR9;
+
     r9::LoudnessSnapshot getSnapshot() const;
     std::vector<r9::HistoryPoint> copyHistory() const;
 
@@ -70,6 +75,7 @@ private:
     void sendSpectrogram();
     void sendSoundField();
     void sendLayouts();
+    void sendThemes();
     void sendIntelligibility();
     void sendRelaySources();
     void applyAnalyzerSettings (const MeterSettings&);
@@ -94,6 +100,8 @@ private:
     mutable juce::CriticalSection layoutLock;
     juce::var layouts;
     std::atomic<bool> layoutsDirty { true };
+    juce::var themes;
+    std::atomic<bool> themesDirty { true };
 
     std::atomic<double> pendingSampleRate { 0.0 };
     std::atomic<int> pendingChannels { 2 };

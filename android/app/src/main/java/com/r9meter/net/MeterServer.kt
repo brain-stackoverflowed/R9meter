@@ -35,6 +35,7 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
         private const val SPECTROGRAM = 0x07
         private const val SOUND_FIELD = 0x08
         private const val LAYOUT = 0x09
+        private const val THEMES = 0x0C
         // R9 → PC
         private const val SET_STATE = 0x81
         private const val COMMAND = 0x82
@@ -197,6 +198,10 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
             LAYOUT -> {
                 MeterModel.layoutsJson = String(raw, 1, payloadLen, Charsets.UTF_8)
                 MeterModel.layoutsSeq++
+            }
+            THEMES -> {
+                MeterModel.themesJson = String(raw, 1, payloadLen, Charsets.UTF_8)
+                MeterModel.themesSeq++
             }
         }
     }

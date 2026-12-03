@@ -60,6 +60,36 @@ void AdbHelper::testConnection()          { push (Job::test); }
 void AdbHelper::enableWirelessOverUsb()   { push (Job::wireless); }
 void AdbHelper::bringAppToFront()         { push (Job::front); }
 void AdbHelper::installApk (const juce::File& f) { push (Job::install, f); }
+
+juce::String AdbHelper::installedVersion (const juce::String& s)
+{
+    const auto out = adb ({ "-s", s, "shell", "dumpsys", "package", package }, 8000);
+    const auto i = out.indexOf ("versionName=");
+    return i < 0 ? juce::String() : out.substring (i + 12).upToFirstOccurrenceOf ("\n", false, false).trim();
+}
+
+// 업데이트 설치: -r (데이터·설정 유지). 서명이 다른 예전 빌드라 업데이트가 거부되면
+// 한 번만 삭제 후 새로 설치 (v0.4.1부터 서명 키가 고정되어 이후로는 항상 업데이트)
+void AdbHelper::installFile (const juce::String& s, const juce::File& apk)
+{
+    const auto before = installedVersion (s);
+    log (before.isEmpty() ? u8 ("설치 안 됨 → 새로 설치") : u8 ("설치된 버전 ") + before + u8 (" → 업데이트"));
+    int code = 0;
+    auto out = adb ({ "-s", s, "install", "-r", "-d", apk.getFullPathName() }, 120000, &code);
+    if (out.contains ("INSTALL_FAILED_UPDATE_INCOMPATIBLE") || out.contains ("signatures do not match"))
+    {
+        log (u8 ("예전 빌드와 서명 키가 달라 업데이트 불가 → 이번 한 번만 삭제 후 설치 (앱 표시 설정 초기화)"));
+        log (adb ({ "-s", s, "uninstall", package }, 30000));
+        out = adb ({ "-s", s, "install", apk.getFullPathName() }, 120000, &code);
+    }
+    log (out.trim());
+    const auto after = installedVersion (s);
+    if (out.contains ("Success"))
+        log (u8 ("✔ 완료: ") + (before.isEmpty() ? juce::String() : before + u8 (" → ")) + after);
+    else
+        log (u8 ("✘ 설치 실패 — 위 메시지를 확인하세요"));
+    adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 8000);
+}
 void AdbHelper::installLatestFromGitHub() { push (Job::installLatest); }
 
 juce::String AdbHelper::adb (const juce::StringArray& args, int timeoutMs, int* exitCode)
@@ -151,7 +181,7 @@ void AdbHelper::run()
                 case Job::install:
                     log (u8 ("APK 설치: ") + job.second.getFileName());
                     adb ({ "connect", s }, 8000);
-                    log (adb ({ "-s", s, "install", "-r", job.second.getFullPathName() }, 120000));
+                    installFile (s, job.second);
                     break;
                 case Job::installLatest:
                 {
@@ -168,8 +198,7 @@ void AdbHelper::run()
                     }
                     log (u8 ("다운로드 완료 (") + juce::String (tmp.getSize() / 1024) + " KB), " + u8 ("설치 중…"));
                     adb ({ "connect", s }, 8000);
-                    log (adb ({ "-s", s, "install", "-r", tmp.getFullPathName() }, 120000));
-                    adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 8000);
+                    installFile (s, tmp);
                     break;
                 }
             }

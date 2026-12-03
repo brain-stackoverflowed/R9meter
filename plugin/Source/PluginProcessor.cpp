@@ -16,10 +16,13 @@ R9MeterProcessor::R9MeterProcessor()
         if (props->containsKey ("layouts"))
             service.setLayouts (juce::JSON::parse (props->getValue ("layouts")));
         adbHelper.setKeepAlive (props->getBoolValue ("adbKeepAlive", false));
+        if (props->containsKey ("themes"))
+            service.setThemes (juce::JSON::parse (props->getValue ("themes")));
     }
 
     // R9에서 레이아웃을 넘기면 PC에도 기억
     service.onLayoutsChangedByR9 = [this] (const juce::var& l) { saveGlobal ("layouts", juce::JSON::toString (l, true)); };
+    service.onThemesChangedByR9 = [this] (const juce::var& t) { saveGlobal ("themes", juce::JSON::toString (t, true)); };
 }
 
 R9MeterProcessor::~R9MeterProcessor()
@@ -66,6 +69,12 @@ void R9MeterProcessor::saveGlobal (const juce::String& key, const juce::var& val
         props->setValue (key, value);
         props->saveIfNeeded();
     }
+}
+
+void R9MeterProcessor::setThemes (const juce::var& t)
+{
+    service.setThemes (t);
+    saveGlobal ("themes", juce::JSON::toString (t, true));
 }
 
 void R9MeterProcessor::setLayouts (const juce::var& l)

@@ -26,7 +26,7 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
     override val title = "Spectrogram"
     private val image = ScrollImage(512)
 
-    private val plotBg = Paints.fill(0xFF0C0D0F.toInt())
+    private val plotBg = Paints.fill(Col.PLOT)
     private val tickText = Paints.text(Col.TICK, 10.5f * d)
     private val tickCenter = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.CENTER)
     private val grid = Paints.stroke(0x40FFFFFF, 1f * d)

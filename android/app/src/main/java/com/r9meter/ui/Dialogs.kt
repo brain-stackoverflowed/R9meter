@@ -215,10 +215,10 @@ fun Activity.showLoudnessOptions(server: MeterServer) {
     val col = column()
     choice(col, "Range", DbScale.names, Prefs.loudRange) { Prefs.loudRange = it }
     choice(col, "Scale", listOf("Absolute (LUFS)", "Relative (LU)"), Prefs.loudScale) { Prefs.loudScale = it }
-    check(col, "Measure when transport stopped", MeterModel.state.measureWhenStopped) {
-        server.sendState(JSONObject().put("measureWhenStopped", it))
+    check(col, "정지 중에도 계속 측정 (잔향까지)", MeterModel.state.measureWhenStopped) {
+        server.sendState(JSONObject().put("measureStopped", it))
     }
-    col.addView(sectionLabel("패널이 낮으면 자동으로 축소 보기 (막대 대신 수치)"))
+    col.addView(sectionLabel("I 막대 왼쪽: 세로 괄호 = LRA 범위 (낮은 쪽~높은 쪽 Short-term 분포)\n점선 = Loudness 타깃 · 초록 = 타깃 이하, 노랑/빨강 = 초과\n패널이 낮으면 자동으로 축소 보기 (막대 대신 수치)"))
     dialog("Loudness", col)
 }
 
@@ -282,7 +282,11 @@ fun Activity.showSpectrumOptions(server: MeterServer) {
     col.addView(sectionLabel("표시"))
     choice(col, "dB Range (오른쪽 위 버튼과 같음)", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
     choice(col, "Smoothing", listOf("없음", "1/12 oct", "1/6 oct", "1/3 oct"), Prefs.specSmooth) { Prefs.specSmooth = it }
-    check(col, "에너지 집중 대역 표시 (빨간 띠)", Prefs.specEnergy) { Prefs.specEnergy = it }
+    col.addView(sectionLabel("에너지 집중 (빨간 띠)\n장기 평균을 기울기 기준선에 맞춰 평평하게 만든 뒤, 전체 평균보다 임계값 이상 솟은 대역(1/6 옥타브 이상)을 표시합니다."))
+    choice(col, "감도", listOf("끔", "약하게 (+9 dB)", "보통 (+6 dB)", "강하게 (+4 dB)"), Prefs.specEnergyLevel) { Prefs.specEnergyLevel = it }
+    choice(col, "기준 기울기", listOf("−3 dB/oct (핑크 노이즈)", "−4.5 dB/oct (일반 믹스)", "−6 dB/oct (어두운 곡)"), Prefs.specTilt) { Prefs.specTilt = it }
+    choice(col, "평균 시간", listOf("1 s", "3 s", "10 s"), Prefs.specEnergySec) { Prefs.specEnergySec = it }
+    check(col, "기준선 표시 (장기 평균 곡선 + 빨간 점선 임계선)", Prefs.specEnergyRef) { Prefs.specEnergyRef = it }
     check(col, "워터폴 히스토리 (패널이 충분히 높을 때)", Prefs.specWaterfall) { Prefs.specWaterfall = it }
     dialog("Spectrum", col)
 }
@@ -321,11 +325,17 @@ fun Activity.showSoundFieldOptions(server: MeterServer) {
 }
 
 /** 앱 설정 (헤더 ⚙): 성능 */
-fun Activity.showAppSettings(onChanged: () -> Unit) {
+fun Activity.showAppSettings(onChanged: () -> Unit, onTheme: (String) -> Unit) {
     val col = column()
+    val names = Themes.names()
+    lateinit var dlg: AlertDialog
+    choice(col, "테마 (PC 플러그인의 \"테마\" 탭에서 새로 만들 수 있음)", names, names.indexOf(Themes.currentName).coerceAtLeast(0)) {
+        dlg.dismiss(); onTheme(names[it])
+    }
     col.addView(sectionLabel("성능 — R9은 발열이 쌓이면 느려지거나 멈춥니다"))
     check(col, "60fps로 그리기 (기본 30fps, 켜면 발열 증가)", Prefs.fps60) { Prefs.fps60 = it; onChanged() }
     check(col, "저지연 WiFi (끊김이 있을 때만 켜세요, 전력 사용 증가)", Prefs.lowLatencyWifi) { Prefs.lowLatencyWifi = it; onChanged() }
     col.addView(sectionLabel("패널 조합은 위쪽 레이아웃 이름을 누르면 바꿀 수 있습니다."))
-    dialog("앱 설정", col)
+    dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle("앱 설정").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
 }

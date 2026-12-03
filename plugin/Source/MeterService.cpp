@@ -5,7 +5,7 @@ namespace msg
     // PC → R9
     constexpr int hello = 0x01, levels = 0x02, loudness = 0x03, state = 0x04, historyReset = 0x05;
     constexpr int spectrum = 0x06, spectrogram = 0x07, soundField = 0x08, layout = 0x09;
-    constexpr int intelligibility = 0x0A, relaySources = 0x0B;
+    constexpr int intelligibility = 0x0A, relaySources = 0x0B, themes = 0x0C;
     // R9 → PC
     constexpr int setState = 0x81, command = 0x82;
 }
@@ -95,6 +95,27 @@ juce::var MeterService::getLayouts() const
 {
     const juce::ScopedLock sl (layoutLock);
     return layouts;
+}
+
+void MeterService::setThemes (const juce::var& t)
+{
+    {
+        const juce::ScopedLock sl (layoutLock);
+        themes = juce::JSON::parse (juce::JSON::toString (t)); // 깊은 복사
+    }
+    themesDirty = true;
+}
+
+juce::var MeterService::getThemes() const
+{
+    const juce::ScopedLock sl (layoutLock);
+    return themes;
+}
+
+void MeterService::sendThemes()
+{
+    const auto t = getThemes();
+    if (t.isObject()) sendJson (msg::themes, t);
 }
 
 void MeterService::applyAnalyzerSettings (const MeterSettings& s)
@@ -304,6 +325,7 @@ bool MeterService::ensureConnected()
     sendHello();
     sendState();
     layoutsDirty = true;
+    themesDirty = true;
     lastRelayVersion = -1;
     sendMessage (msg::historyReset, nullptr, 0, true);
     historySent = 0;
@@ -324,6 +346,10 @@ void MeterService::handleNetwork()
 
     if (layoutsDirty.exchange (false))
         sendLayouts();
+    if (socket == nullptr) return;
+
+    if (themesDirty.exchange (false))
+        sendThemes();
     if (socket == nullptr) return;
 
     sendLoudness();
@@ -606,6 +632,17 @@ void MeterService::handleMessage (int type, const juce::MemoryBlock& payload)
                 copy = layouts;
             }
             if (onLayoutsChangedByR9) onLayoutsChangedByR9 (copy);
+        }
+        if (json.hasProperty ("themeActive"))
+        {
+            juce::var copy;
+            {
+                const juce::ScopedLock sl (layoutLock);
+                if (! themes.isObject()) themes = juce::var (new juce::DynamicObject());
+                themes.getDynamicObject()->setProperty ("active", json["themeActive"]);
+                copy = themes;
+            }
+            if (onThemesChangedByR9) onThemesChangedByR9 (copy);
         }
         updateSettings (json);
     }

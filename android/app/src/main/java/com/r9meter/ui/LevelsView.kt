@@ -45,6 +45,13 @@ class LevelsView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ct
     private var lastState: PluginState? = null
     private var lastSeq = -1L
     private var active = true
+    private var mapShader: android.graphics.Shader? = null
+    private var mapKey = 0f
+
+    private fun paintFor(db: Float, useMap: Boolean) {
+        if (useMap && db <= 0f) { fill.shader = mapShader; fill.color = Col.LEVEL }
+        else { fill.shader = null; fill.color = color(db) }
+    }
 
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
@@ -143,16 +150,19 @@ class LevelsView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ct
         if (!perBar) drawScale(xs[0] + barW + gap)
 
         val kOff = if (kType && ks != null) ks.kRef else 0f
+        // 테마 컬러맵 막대 (Peak+RMS일 때)
+        val useMap = Themes.levelStyle == 1 && !kType
+        if (useMap && mapKey != top * 7f + bottom) { mapKey = top * 7f + bottom; mapShader = Themes.verticalShader(top, bottom, 0.3f) }
         for (ch in 0 until n) {
             val x0 = xs[ch]
             val x1 = x0 + barW
             r.set(x0, top, x1, bottom); c.drawRect(r, trough)
             c.drawLine(x0, top, x1, top, topLine)
             val rmsDb = dispRms[ch].value
-            if (rmsDb > -99f) { fill.color = color(rmsDb); fill.alpha = 255; r.set(x0, yOf(rmsDb), x1, bottom); c.drawRect(r, fill) }
+            if (rmsDb > -99f) { paintFor(rmsDb, useMap); fill.alpha = 255; r.set(x0, yOf(rmsDb), x1, bottom); c.drawRect(r, fill) }
             val pk = dispPeak[ch]
-            if (pk.isValid() && pk > rmsDb) { fill.color = color(pk); fill.alpha = 80; r.set(x0, yOf(pk), x1, yOf(rmsDb)); c.drawRect(r, fill) }
-            if (clip[ch]) { fill.color = Col.RED; fill.alpha = 255; r.set(x0, top, x1, top + 4f * d); c.drawRect(r, fill) }
+            if (pk.isValid() && pk > rmsDb) { paintFor(pk, useMap); fill.alpha = 80; r.set(x0, yOf(pk), x1, yOf(rmsDb)); c.drawRect(r, fill) }
+            if (clip[ch]) { fill.shader = null; fill.color = Col.RED; fill.alpha = 255; r.set(x0, top, x1, top + 4f * d); c.drawRect(r, fill) }
             if (Prefs.showPeakHold && hold[ch].isValid()) { val y = yOf(hold[ch]); c.drawLine(x0, y, x1, y, holdPaint) }
             if (!kType && st.peakTarget < 0f) { val y = yOf(st.peakTarget); c.drawLine(x0, y, x1, y, targetLine) }
             if (perBar) drawScale(x1 + 4f * d)

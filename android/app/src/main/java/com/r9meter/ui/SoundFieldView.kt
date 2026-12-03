@@ -27,7 +27,7 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
     private var bmpMode = -1
     private val pts = FloatArray(8192)
     private val fadePaint = Paints.fill(0x00000000).apply { xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
-    private val dotPaint = Paints.stroke(0xFFE0E0E0.toInt(), 1.6f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
+    private val dotPaint = Paints.stroke(Col.LINE, 1.6f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
     private val clipPaint = Paints.stroke(Col.RED, 1.8f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
     private val dotBuf = FloatArray(8192)
     private val clipBuf = FloatArray(1024)

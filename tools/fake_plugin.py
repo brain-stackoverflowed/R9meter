@@ -36,7 +36,7 @@ def main():
     a = ap.parse_args()
 
     state = dict(preset=6, loudnessTarget=-23.0, tolerance=0.5, peakTarget=-1.0, lraMin=0.0, lraMax=30.0, gate='program',
-                 rmsIntegrationMs=300.0, hold=True, measureWhenStopped=False, paused=False, measuring=True)
+                 rmsIntegrationMs=300.0, hold=True, measureStopped=True, paused=False, measuring=True)
     s = socket.create_connection((a.host, a.port), timeout=5)
     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.setblocking(False)
     print('connected to', a.host)

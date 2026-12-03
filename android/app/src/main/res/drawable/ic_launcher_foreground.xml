@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R9 Meter: 레벨 막대 4개 + 피크홀드(빨강) + 라우드니스 곡선. 안전 영역(66dp) 안에 배치 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group>
+        <path android:pathData="M30,76V56a3,3 0,0 1,6 0V76z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="34" android:endX="0" android:endY="76"
+                    android:startColor="#FFFFFFFF" android:endColor="#FF8E9196" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M42,76V46a3,3 0,0 1,6 0V76z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="34" android:endX="0" android:endY="76"
+                    android:startColor="#FFFFFFFF" android:endColor="#FF8E9196" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M54,76V37a3,3 0,0 1,6 0V76z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="34" android:endX="0" android:endY="76"
+                    android:startColor="#FFFFFFFF" android:endColor="#FF8E9196" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M66,76V51a3,3 0,0 1,6 0V76z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="34" android:endX="0" android:endY="76"
+                    android:startColor="#FFFFFFFF" android:endColor="#FF8E9196" />
+            </aapt:attr>
+        </path>
+        <!-- 피크홀드 -->
+        <path android:fillColor="#FFFF4D6A" android:pathData="M54,30h6v2.6h-6z" />
+        <path android:fillColor="#FFBDBFC2" android:pathData="M42,39.5h6v2h-6z" />
+        <!-- 라우드니스 히스토리 곡선 (초록) -->
+        <path android:strokeColor="#FF3CC274" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:fillColor="#00000000"
+            android:pathData="M27,66 C35,62 38,54 45,55 S55,47 61,48 S70,56 81,52" />
+    </group>
+</vector>

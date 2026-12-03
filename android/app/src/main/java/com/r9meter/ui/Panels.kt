@@ -42,7 +42,7 @@ class PanelFrame(ctx: Context, val meter: MeterView, private val onMaximize: (Pa
     init {
         orientation = VERTICAL
         background = GradientDrawable().apply {
-            setColor(Col.PANEL); setStroke((1 * d).toInt(), Col.PANEL_BORDER); cornerRadius = 4 * d
+            setColor(Col.PANEL); setStroke((Themes.borderWidth * d).toInt(), Col.PANEL_BORDER); cornerRadius = Themes.radius * d
         }
         setPadding((1 * d).toInt(), 0, (1 * d).toInt(), (1 * d).toInt())
         val header = FrameLayout(ctx)

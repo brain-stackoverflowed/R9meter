@@ -23,7 +23,8 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // 무한 꼬리: 정지 후에도 호스트가 processBlock을 계속 불러 잔향까지 측정되게
+    double getTailLengthSeconds() const override { return std::numeric_limits<double>::infinity(); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -40,6 +41,7 @@ public:
 
     // 레이아웃 프리셋: PC 전체에서 공유 (모든 세션/인스턴스)
     void setLayouts (const juce::var& layouts);
+    void setThemes (const juce::var& themes);   // {"active", "custom":[...]} 전역 저장 + R9 전송
     void setAdbPath (const juce::String& path);
     void saveGlobal (const juce::String& key, const juce::var& value);
 

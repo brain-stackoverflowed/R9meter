@@ -18,6 +18,7 @@ import android.widget.TextView
 import com.r9meter.model.MeterModel
 import com.r9meter.net.MeterServer
 import com.r9meter.ui.Col
+import com.r9meter.ui.Themes
 import com.r9meter.ui.ComboLayout
 import com.r9meter.ui.ComboScene
 import com.r9meter.ui.HistoryView
@@ -57,6 +58,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var frameCount = 0
     private var lastFrameNanos = 0L
     private var lastLayoutsSeq = -1L
+    private var lastThemesSeq = 0L
     private var layouts: JSONObject = JSONObject()
     private var activeLayout = 0
 
@@ -65,8 +67,17 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Themes.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        buildUi()
+        // 마지막으로 받은 레이아웃 (없으면 기본값)
+        loadLayouts(Prefs.layoutsJson.ifEmpty { DEFAULT_LAYOUTS })
+        server.start()
+    }
 
+    /** 화면 전체를 만듦. 테마가 바뀌면 다시 호출 (서버 연결은 그대로) */
+    private fun buildUi() {
+        lastHeader = ""
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Col.BG) }
 
         // 1줄: 연결 상태 + 레이아웃 ◀ 이름 ▶
@@ -84,7 +95,12 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         top.addView(prev)
         top.addView(layoutName, LinearLayout.LayoutParams(dp(96f), ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(next)
-        val gear = makeButton("⚙") { showAppSettings { applyPowerSettings() } }
+        val gear = makeButton("⚙") {
+            showAppSettings(onChanged = { applyPowerSettings() }, onTheme = { name ->
+                applyTheme(name)
+                server.sendState(JSONObject().put("themeActive", name)) // PC 플러그인도 기억
+            })
+        }
         top.addView(gear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         root.addView(top)
 
@@ -114,10 +130,15 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(combo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(frame)
+        window.decorView.setBackgroundColor(Col.BG)
+    }
 
-        // 마지막으로 받은 레이아웃 (없으면 기본값)
-        loadLayouts(Prefs.layoutsJson.ifEmpty { DEFAULT_LAYOUTS })
-        server.start()
+    /** 테마 적용: 색을 바꾸고 화면을 다시 만듦 */
+    private fun applyTheme(name: String) {
+        Prefs.theme = name
+        Themes.applyActive()
+        buildUi()
+        applyActive()
     }
 
     private fun createMeter(id: String): MeterView = when (id) {
@@ -197,6 +218,20 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 Prefs.layoutsJson = MeterModel.layoutsJson
                 loadLayouts(MeterModel.layoutsJson)
             }
+        }
+        if (MeterModel.themesSeq != lastThemesSeq) {
+            lastThemesSeq = MeterModel.themesSeq
+            runCatching {
+                val o = JSONObject(MeterModel.themesJson)
+                val custom = (o.optJSONArray("custom") ?: JSONArray()).toString()
+                val active = o.optString("active", Prefs.theme)
+                if (custom != Prefs.customThemes || active != Prefs.theme) { // 같으면 화면을 다시 만들지 않음
+                    Prefs.customThemes = custom
+                    Themes.reloadCustom()
+                    applyTheme(active)
+                }
+            }
+            return
         }
         if (combo.visibility == View.VISIBLE) return // 조합 화면이 덮고 있으면 미터는 쉬게
         for (m in host.visibleMeters) {

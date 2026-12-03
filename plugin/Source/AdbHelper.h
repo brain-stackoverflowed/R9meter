@@ -41,6 +41,8 @@ private:
     void log (const juce::String& line);
     juce::String serial() const;
     bool appIsInFront();
+    void installFile (const juce::String& serial, const juce::File& apk);
+    juce::String installedVersion (const juce::String& serial);
 
     mutable juce::CriticalSection lock;
     juce::String deviceIp, adbPath;

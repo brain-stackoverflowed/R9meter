@@ -11,7 +11,7 @@ import kotlin.math.max
 
 /** Spectrogram 색표 (Insight: Grayscale / Hot / Ice). 입력 바이트 0..255 = −120..0 dB */
 object SgPalette {
-    val names = listOf("Grayscale", "Hot", "Ice")
+    val names = listOf("Grayscale", "Hot", "Ice", "테마 컬러맵")
     fun fill(lut: IntArray, scheme: Int, floorDb: Float) {
         for (b in 0 until 256) {
             val db = b * 120f / 255f - 120f
@@ -24,6 +24,7 @@ object SgPalette {
     private val ICE = arrayOf(intArrayOf(8, 10, 14), intArrayOf(20, 40, 90), intArrayOf(30, 110, 190), intArrayOf(80, 200, 230), intArrayOf(230, 250, 255))
 
     fun color(t: Float, scheme: Int): Int {
+        if (scheme == 3) return Themes.mapColor(t)
         val stops = when (scheme) { 1 -> HOT; 2 -> ICE; else -> GRAY }
         val pos = t * (stops.size - 1)
         val i = pos.toInt().coerceIn(0, stops.size - 2)

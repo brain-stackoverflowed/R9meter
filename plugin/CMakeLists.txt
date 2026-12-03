@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(R9Meter VERSION 0.4.0)
+project(R9Meter VERSION 0.4.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,9 @@ target_sources(R9Meter PRIVATE
     ../engine/Analyzers.cpp
     ../engine/Intelligibility.cpp)
 
+# 기본 테마 (R9 앱 assets와 같은 파일)
+juce_add_binary_data(R9MeterData SOURCES ../themes/builtin.json)
+
 target_compile_definitions(R9Meter PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -46,6 +49,7 @@ target_compile_options(R9Meter PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 target_link_libraries(R9Meter
     PRIVATE
+        R9MeterData
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

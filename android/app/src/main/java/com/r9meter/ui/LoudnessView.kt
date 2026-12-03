@@ -30,7 +30,9 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
     private val boxStroke = Paints.stroke(0xFF4A4D52.toInt(), 1f * d)
     private val boxText = Paints.text(Col.TEXT, 13f * d)
     private val sep = Paints.stroke(Col.GRID, 1f * d)
-    private val dot = Paints.fill(Col.TEXT)
+    private val targetLine = Paints.dashed(Col.TEXT, 1.2f * d)
+    private val bracket = Paints.stroke(Col.TEXT, 1.6f * d)
+    private val lraText = Paints.text(Col.DIM, 9.5f * d, Paints.bold, Paint.Align.CENTER)
     private val warn = Paints.text(Col.YELLOW, 11f * d, Paints.bold, Paint.Align.RIGHT)
     private val r = RectF()
     private val presetBox = RectF()
@@ -124,7 +126,7 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
         c.drawText("▾", presetBox.right - 20f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
 
         if (L.paused || st.paused || !st.measuring)
-            c.drawText(if (L.paused || st.paused) "PAUSED" else "정지 — 재생하면 측정", w - pad, pad + warn.textSize, warn)
+            c.drawText(if (L.paused || st.paused) "PAUSED" else "정지 — 측정 멈춤", w - pad, pad + warn.textSize, warn)
     }
 
     private fun drawBig(c: Canvas, value: String, u: String, centerX: Float, base: Float, color: Int, tag: String?) {
@@ -163,9 +165,19 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
                 r.set(x0, maxOf(vy, ly), x1, bottom); c.drawRect(r, fillPaint)
                 if (vy < ly) { fillPaint.color = if (k == 1) Col.RED else Col.YELLOW; r.set(x0, vy, x1, ly); c.drawRect(r, fillPaint) }
             }
-            if (k == 1) {
-                c.drawCircle(x0 - 6f * d, yOf(st.loudnessTarget), 2.2f * d, dot)
-                if (L.lraLow.isValid() && L.lraHigh.isValid()) { r.set(x0 - 4f * d, yOf(L.lraHigh), x0 - 1.5f * d, yOf(L.lraLow)); c.drawRect(r, dot) }
+            // 타깃: 막대를 가로지르는 점선
+            val tyT = yOf(st.loudnessTarget)
+            c.drawLine(x0 - 3f * d, tyT, x1 + 3f * d, tyT, targetLine)
+            if (k == 1 && L.lraLow.isValid() && L.lraHigh.isValid()) {
+                // LRA 범위: 세로 괄호 [ + "LRA" 글자
+                val bx = x0 - 7f * d
+                val yH = yOf(L.lraHigh); val yL = yOf(L.lraLow)
+                c.drawLine(bx, yH, bx, yL, bracket)
+                c.drawLine(bx, yH, bx + 4f * d, yH, bracket)
+                c.drawLine(bx, yL, bx + 4f * d, yL, bracket)
+                c.save(); c.rotate(-90f, bx - 4f * d, (yH + yL) / 2)
+                c.drawText("LRA", bx - 4f * d, (yH + yL) / 2, lraText)
+                c.restore()
             }
             // 눈금 + 촘촘한 가이드 (자 눈금처럼 짧은 선)
             val tx = x1 + 4f * d

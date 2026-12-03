@@ -25,7 +25,7 @@ data class PluginState(
     val gate: String = "program",
     val rmsIntegrationMs: Float = 300f,
     val hold: Boolean = true,
-    val measureWhenStopped: Boolean = false,
+    val measureWhenStopped: Boolean = true,
     val paused: Boolean = false,
     val measuring: Boolean = true,
     val spectrumType: Int = 0,
@@ -48,7 +48,7 @@ data class PluginState(
             gate = o.optString("gate", old.gate),
             rmsIntegrationMs = o.optDouble("rmsIntegrationMs", old.rmsIntegrationMs.toDouble()).toFloat(),
             hold = o.optBoolean("hold", old.hold),
-            measureWhenStopped = o.optBoolean("measureWhenStopped", old.measureWhenStopped),
+            measureWhenStopped = o.optBoolean("measureStopped", old.measureWhenStopped),
             paused = o.optBoolean("paused", old.paused),
             measuring = o.optBoolean("measuring", old.measuring),
             spectrumType = o.optInt("spectrumType", old.spectrumType),
@@ -196,6 +196,9 @@ object MeterModel {
     /** 레이아웃 JSON (플러그인에서 받음) */
     @Volatile var layoutsJson: String = ""
     @Volatile var layoutsSeq = 0L
+    /** 테마 JSON {"active":..., "custom":[...]} (플러그인에서 받음) */
+    @Volatile var themesJson: String = ""
+    @Volatile var themesSeq = 0L
     @Volatile var loudnessSeq = 0L
     @Volatile var levelsSeq = 0L
 
