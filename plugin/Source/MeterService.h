@@ -76,6 +76,7 @@ private:
     r9::SoundFieldAnalyzer soundField;
     juce::String analyzerConfigKey;
     int frameCounter = 0;
+    double lastSpectrogramMs = 0;
     std::vector<float> scratch, scratch2;
 
     mutable juce::CriticalSection layoutLock;

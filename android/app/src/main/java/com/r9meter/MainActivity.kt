@@ -34,6 +34,7 @@ import com.r9meter.ui.showSoundFieldOptions
 import com.r9meter.ui.showSpectrogramOptions
 import com.r9meter.ui.showSpectrumOptions
 import com.r9meter.ui.showTargetsDialog
+import com.r9meter.ui.showAppSettings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
@@ -72,8 +73,10 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         layoutName = TextView(this).apply { setTextColor(Col.TEXT); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(8f), 0, dp(8f), 0); maxLines = 1 }
         val next = makeButton("▶") { switchLayout(+1) }
         top.addView(prev)
-        top.addView(layoutName, LinearLayout.LayoutParams(dp(110f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(layoutName, LinearLayout.LayoutParams(dp(96f), ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(next)
+        val gear = makeButton("⚙") { showAppSettings { applyPowerSettings() } }
+        top.addView(gear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
         root.addView(top)
 
         // 2줄: 타깃 프리셋 + Reset / Pause / Hold
@@ -134,7 +137,11 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
 
     // ---- 렌더 루프: 바뀐 패널만 다시 그림 ----
     override fun doFrame(frameTimeNanos: Long) {
-        val dt = if (lastFrameNanos == 0L) 1f / 60f else ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0.001f, 0.1f)
+        Choreographer.getInstance().postFrameCallback(this)
+        // 기본 30fps: 화면 주사율(60Hz) 프레임을 하나 걸러 그림 → GPU·CPU 부담과 발열 절반
+        val minInterval = if (Prefs.fps60) 0L else 30_000_000L
+        if (lastFrameNanos != 0L && frameTimeNanos - lastFrameNanos < minInterval) return
+        val dt = if (lastFrameNanos == 0L) 1f / 30f else ((frameTimeNanos - lastFrameNanos) / 1e9f).coerceIn(0.001f, 0.1f)
         lastFrameNanos = frameTimeNanos
         if (MeterModel.layoutsSeq != lastLayoutsSeq) {
             lastLayoutsSeq = MeterModel.layoutsSeq
@@ -146,8 +153,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         for (m in host.visibleMeters) {
             if (m.needsRedraw()) { m.frameDt = dt; m.invalidate() }
         }
-        if (++frameCount % 15 == 0) updateHeader()
-        Choreographer.getInstance().postFrameCallback(this)
+        if (++frameCount % 10 == 0) updateHeader()
     }
 
     private fun updateHeader() {
@@ -159,7 +165,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         lastHeader = key
         status.text = conn
         status.setTextColor(if (MeterModel.connected) Col.GREEN else Col.DIM)
-        presetBtn.text = "⫶  ${MeterModel.presetName}"
+        presetBtn.text = "≡  ${MeterModel.presetName}"
         pauseBtn.text = if (st.paused) "Resume" else "Pause"
         pauseBtn.setTextColor(if (st.paused) Col.YELLOW else Col.TEXT)
         holdBtn.setTextColor(if (st.hold) Col.GREEN else Col.DIM)
@@ -177,15 +183,22 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        // WiFi 절전 때문에 데이터가 몰려 들어오는 것(끊김) 방지: 저지연 WiFi 모드 (Android 10+)
-        runCatching {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "R9Meter").apply {
-                setReferenceCounted(false); acquire()
-            }
-        }
+        applyPowerSettings()
         lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    /** 저지연 WiFi: 끊김이 있을 때만 켜도록 (켜면 전력·발열 증가) */
+    private fun applyPowerSettings() {
+        runCatching {
+            if (Prefs.lowLatencyWifi) {
+                if (wifiLock == null) {
+                    val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                    wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "R9Meter").apply { setReferenceCounted(false) }
+                }
+                wifiLock?.acquire()
+            } else wifiLock?.release()
+        }
     }
 
     override fun onPause() {

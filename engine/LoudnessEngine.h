@@ -19,7 +19,7 @@
 namespace r9
 {
 
-constexpr int kMaxChannels = 10;
+constexpr int kMaxChannels = 2; // 스테레오 전용 (메모리·CPU 절약)
 constexpr float kInvalid = std::numeric_limits<float>::quiet_NaN(); // "아직 값 없음 / -inf"
 
 enum class Gate : int { off = 0, program = 1, dialogue = 2 };

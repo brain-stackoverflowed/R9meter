@@ -27,8 +27,10 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
     private var bmpMode = -1
     private val pts = FloatArray(8192)
     private val fadePaint = Paints.fill(0x00000000).apply { xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
-    private val dotPaint = Paints.fill(0xFFE9EBEE.toInt()).apply { isAntiAlias = false }
-    private val clipPaint = Paints.fill(Col.RED).apply { isAntiAlias = false }
+    private val dotPaint = Paints.stroke(0xFFE0E0E0.toInt(), 1.6f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
+    private val clipPaint = Paints.stroke(Col.RED, 1.8f).apply { isAntiAlias = false; strokeCap = Paint.Cap.SQUARE }
+    private val dotBuf = FloatArray(8192)
+    private val clipBuf = FloatArray(1024)
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val frame = Paints.stroke(0xFF4A505A.toInt(), 1.2f * d)
     private val safe = Paints.stroke(0xFF3A3F48.toInt(), 1f * d)
@@ -85,6 +87,7 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         fading = if (n > 0) 90 else max(0, fading - 1)
 
         if (mode != 1) {
+            var nd = 0; var nc = 0
             for (k in 0 until n) {
                 val l = pts[2 * k]; val rr = pts[2 * k + 1]
                 var x = (rr - l) * 0.70710678f
@@ -101,8 +104,12 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
                 } else { // Lissajous
                     px = (x * 0.5f + 0.5f) * bmpW; py = (0.5f - y * 0.5f) * bmpH
                 }
-                bc.drawRect(px, py, px + 1.6f, py + 1.6f, if (clipped) clipPaint else dotPaint)
+                if (clipped) { if (nc + 2 <= clipBuf.size) { clipBuf[nc++] = px; clipBuf[nc++] = py } }
+                else if (nd + 2 <= dotBuf.size) { dotBuf[nd++] = px; dotBuf[nd++] = py }
             }
+            // 점 수백 개를 한 번의 호출로 (개별 drawRect보다 훨씬 가벼움)
+            if (nd > 0) bc.drawPoints(dotBuf, 0, nd, dotPaint)
+            if (nc > 0) bc.drawPoints(clipBuf, 0, nc, clipPaint)
         }
 
         c.drawColor(Col.PANEL)
@@ -177,6 +184,8 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         // 모드 버튼
         val names = arrayOf("Polar Sample", "Polar Level", "Lissajous")
         val pw = minOf((width - pad * 2) / 3f, 120f * d)
+        pillText.fitTextSize("Polar Sample", pw - 12f * d, 13f * d, 8f * d)
+        pillTextSel.textSize = pillText.textSize
         val px0 = (width - pw * 3) / 2
         val py0 = height - pad - pillH
         for (i in 0..2) {

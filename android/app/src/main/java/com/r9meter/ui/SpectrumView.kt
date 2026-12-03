@@ -74,10 +74,10 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         }
 
         val frame = MeterModel.spectrum ?: return
-        val n = frame.db.size
+        val n = frame.n
         if (n == 0) return
         if (disp.size != n || lastType != frame.type) {
-            disp = frame.db.copyOf(); peak = frame.db.copyOf(); peakAt = LongArray(n); lastType = frame.type
+            disp = frame.db.copyOf(n); peak = frame.db.copyOf(n); peakAt = LongArray(n); lastType = frame.type
         }
         // 부드럽게: 상승은 빠르게, 하강은 조금 천천히 (데이터 30Hz → 화면 60Hz)
         val dt = frameDt
@@ -121,7 +121,7 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
                 c.drawPath(path, peakLine)
             }
         } else {
-            val centers = frame.centers ?: return
+            val centers = frame.centers
             val half = when (frame.type) { 1 -> 1.122f; 2 -> 1.414f; else -> 1.12f }
             for (k in 0 until n) {
                 val x0 = xOf(centers[k] / half) + 1.5f * d

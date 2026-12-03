@@ -13,23 +13,26 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 
 /** Insight 2 스타일 색 */
+/** Insight 2 스타일 색 — 파란 기 없는 중립 회색 (R9 화면은 차갑게 보여서 파란 기가 도드라짐) */
 object Col {
-    const val BG = 0xFF101216.toInt()
-    const val PANEL = 0xFF181B21.toInt()
-    const val PANEL_BORDER = 0xFF262A32.toInt()
-    const val TROUGH = 0xFF20242B.toInt()
-    const val GRID = 0xFF2C313A.toInt()
-    const val TICK = 0xFF7D8590.toInt()
-    const val TEXT = 0xFFE9EBEE.toInt()
-    const val DIM = 0xFF8B929D.toInt()
+    const val BG = 0xFF111111.toInt()
+    const val PANEL = 0xFF1A1A1A.toInt()
+    const val PANEL_BORDER = 0xFF2A2A2A.toInt()
+    const val TROUGH = 0xFF242424.toInt()
+    const val GRID = 0xFF2E2E2E.toInt()
+    const val TICK = 0xFF808080.toInt()
+    const val TEXT = 0xFFEAEAEA.toInt()
+    const val DIM = 0xFF8E8E8E.toInt()
+    const val BUTTON = 0xFF2A2A2A.toInt()
     const val RED = 0xFFFF4D6A.toInt()
     const val YELLOW = 0xFFF5D10C.toInt()
     const val GREEN = 0xFF3CC274.toInt()
-    const val LEVEL = 0xFFB9BEC7.toInt()
-    const val TROUGH_YELLOW = 0xFF24221A.toInt()
-    const val TROUGH_RED = 0xFF261B20.toInt()
-    const val HIST_S = 0xFF9AA0AA.toInt()
-    const val HIST_M = 0xFF5B616B.toInt()
+    const val LEVEL = 0xFFBDBDBD.toInt()
+    const val TROUGH_YELLOW = 0xFF25231A.toInt()
+    const val TROUGH_RED = 0xFF271C1F.toInt()
+    const val HIST_S = 0xFF9E9E9E.toInt()
+    const val HIST_M = 0xFF5E5E5E.toInt()
+    const val PLOT = 0xFF151515.toInt()
     const val ACCENT = 0xFF3CC274.toInt()
 }
 
@@ -80,6 +83,10 @@ object Prefs {
     // Sound Field (표시)
     var sfMode: Int get() = int("sfMode", 0); set(v) = setInt("sfMode", v)       // 0=Polar Sample 1=Polar Level 2=Lissajous
 
+    // 성능 (R9: SD660, RAM 3GB — 발열로 멈추지 않게)
+    var fps60: Boolean get() = bool("fps60", false); set(v) = setBool("fps60", v)          // 기본 30fps
+    var lowLatencyWifi: Boolean get() = bool("lowLatencyWifi", false); set(v) = setBool("lowLatencyWifi", v)
+
     // 레이아웃 캐시 (플러그인에 연결되기 전에도 마지막 배치로 표시)
     var layoutsJson: String get() = sp.getString("layoutsJson", "") ?: ""; set(v) { sp.edit().putString("layoutsJson", v).apply() }
 
@@ -88,8 +95,8 @@ object Prefs {
 }
 
 object Fmt {
-    fun lufs(v: Float): String = if (v.isNaN() || v.isInfinite()) "−∞" else String.format(Locale.US, "%.1f", v).replace('-', '−')
-    fun signed(v: Float): String = if (v.isNaN() || v.isInfinite()) "−∞" else String.format(Locale.US, "%+.1f", v).replace('-', '−')
+    fun lufs(v: Float): String = if (v.isNaN() || v.isInfinite()) "−Inf" else String.format(Locale.US, "%.1f", v).replace('-', '−')
+    fun signed(v: Float): String = if (v.isNaN() || v.isInfinite()) "−Inf" else String.format(Locale.US, "%+.1f", v).replace('-', '−')
     fun db(lin: Float): Float = if (lin > 0f) 20f * log10(lin) else Float.NEGATIVE_INFINITY
     fun time(sec: Double): String {
         val t = sec.toLong()
@@ -124,6 +131,13 @@ class Smoother(private val tauSec: Float = 0.07f) {
         value += d * a
         return true
     }
+}
+
+/** 주어진 폭에 맞게 글자 크기를 줄임 (최대 maxSize) */
+fun android.graphics.Paint.fitTextSize(sample: String, width: Float, maxSize: Float, minSize: Float = 8f) {
+    textSize = maxSize
+    val w = measureText(sample)
+    if (w > width && w > 0f) textSize = maxOf(minSize, maxSize * width / w)
 }
 
 object Paints {

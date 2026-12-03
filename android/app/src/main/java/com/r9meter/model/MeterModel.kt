@@ -99,25 +99,43 @@ class History {
         synchronized(lock) { block(m, s, i, size) }
 }
 
-/** Spectrum 한 프레임. type 0 = Linear(로그 간격 점), 1~3 = 밴드(centers 사용) */
-class SpectrumFrame(val type: Int, val fMin: Float, val fMax: Float, val centers: FloatArray?, val db: FloatArray)
+/** Spectrum 한 프레임. type 0 = Linear(로그 간격 점), 1~3 = 밴드(centers 사용). 두 개를 번갈아 재사용 (GC 방지) */
+class SpectrumFrame {
+    var type = 0
+    var fMin = 20f
+    var fMax = 20000f
+    var n = 0
+    var centers = FloatArray(64)
+    var db = FloatArray(256)
+    fun ensure(count: Int) {
+        if (db.size < count) db = FloatArray(count)
+        if (centers.size < count) centers = FloatArray(count)
+        n = count
+    }
+}
 
 /** Spectrogram 열 (각 0..255 = -120..0 dB). 최근 2048열 보관 */
 class SpectrogramColumns {
     private val lock = Any()
-    private val ring = arrayOfNulls<ByteArray>(2048)
+    private val ring = Array(1024) { ByteArray(0) }
     var total = 0L
         private set
     @Volatile var fMin = 20f
     @Volatile var fMax = 20000f
 
-    fun add(col: ByteArray) = synchronized(lock) { ring[(total % ring.size).toInt()] = col; total++ }
+    /** 수신 버퍼에서 바로 복사 (열마다 새 배열을 만들지 않음) */
+    fun add(src: java.nio.ByteBuffer, n: Int) = synchronized(lock) {
+        val slot = (total % ring.size).toInt()
+        if (ring[slot].size != n) ring[slot] = ByteArray(n)
+        src.get(ring[slot], 0, n)
+        total++
+    }
 
     /** since 이후의 새 열들을 순서대로 넘김. @return 새 total */
     fun forEachSince(since: Long, block: (ByteArray) -> Unit): Long = synchronized(lock) {
         val from = maxOf(since, total - ring.size)
         var k = from
-        while (k < total) { ring[(k % ring.size).toInt()]?.let(block); k++ }
+        while (k < total) { block(ring[(k % ring.size).toInt()]); k++ }
         total
     }
 }
@@ -129,16 +147,16 @@ class SoundFieldData {
     private var n = 0
     @Volatile var correlation = 0f
     @Volatile var balance = 0f
-    @Volatile var polar = FloatArray(64)
+    val polar = FloatArray(64)
     @Volatile var seq = 0L
 
-    fun push(lr: FloatArray, count: Int, corr: Float, bal: Float, polarLevels: FloatArray) {
+    fun push(lr: FloatArray, count: Int, corr: Float, bal: Float) {
         synchronized(lock) {
             if (n + count * 2 > pts.size) n = 0 // 아무도 안 가져가면 버림
             System.arraycopy(lr, 0, pts, n, count * 2)
             n += count * 2
         }
-        correlation = corr; balance = bal; polar = polarLevels; seq++
+        correlation = corr; balance = bal; seq++
     }
 
     /** dst에 복사하고 점 개수 반환 */
@@ -162,8 +180,13 @@ object MeterModel {
     @Volatile var channels = 2
     val history = History()
 
+    private val spectrumFrames = arrayOf(SpectrumFrame(), SpectrumFrame())
     @Volatile var spectrum: SpectrumFrame? = null
+        private set
     @Volatile var spectrumSeq = 0L
+    /** 지금 화면이 안 쓰는 쪽 프레임 (네트워크 스레드가 채움) */
+    fun spareSpectrum(): SpectrumFrame = if (spectrum === spectrumFrames[0]) spectrumFrames[1] else spectrumFrames[0]
+    fun publishSpectrum(f: SpectrumFrame) { spectrum = f; spectrumSeq++ }
     val spectrogram = SpectrogramColumns()
     val soundField = SoundFieldData()
     /** 레이아웃 JSON (플러그인에서 받음) */
@@ -175,28 +198,27 @@ object MeterModel {
     // Levels: 60Hz로 들어오는 피크는 화면 프레임 사이에서 최대값으로 모아둠
     private val levelLock = Any()
     private var pendingPeak = FloatArray(10)
-    @Volatile var rms = FloatArray(2)
-        private set
+    val rms = FloatArray(10)
     @Volatile var levelChannels = 2
         private set
     @Volatile var lastLevelsNanos = 0L
 
-    fun pushLevels(peaks: FloatArray, rmsValues: FloatArray) {
+    fun pushLevels(peaks: FloatArray, rmsValues: FloatArray, n: Int) {
         synchronized(levelLock) {
-            if (pendingPeak.size < peaks.size) pendingPeak = FloatArray(peaks.size)
-            for (c in peaks.indices) pendingPeak[c] = maxOf(pendingPeak[c], peaks[c])
-            levelChannels = peaks.size
+            for (c in 0 until n) pendingPeak[c] = maxOf(pendingPeak[c], peaks[c])
+            levelChannels = n
         }
-        rms = rmsValues
+        for (c in 0 until n) rms[c] = rmsValues[c]
         lastLevelsNanos = System.nanoTime()
         levelsSeq++
     }
 
-    /** 마지막 호출 이후 채널별 최대 true-peak (선형). */
-    fun takePeaks(): FloatArray = synchronized(levelLock) {
-        val out = pendingPeak.copyOf(levelChannels)
+    /** 마지막 호출 이후 채널별 최대 true-peak (선형)을 dst에 복사. @return 채널 수 */
+    fun takePeaks(dst: FloatArray): Int = synchronized(levelLock) {
+        val n = minOf(levelChannels, dst.size)
+        System.arraycopy(pendingPeak, 0, dst, 0, n)
         java.util.Arrays.fill(pendingPeak, 0f)
-        out
+        n
     }
 
     val presetName: String

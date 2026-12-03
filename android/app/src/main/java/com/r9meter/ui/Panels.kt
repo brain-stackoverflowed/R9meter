@@ -110,27 +110,29 @@ class LayoutHost(ctx: Context, private val factory: (String) -> MeterView) : Fra
         }
     }
 
+    /**
+     * 크게 보기: 뷰를 떼었다 붙이지 않고(무겁고 R9에서 멈춤 유발) 다른 패널만 GONE으로 숨김.
+     */
     private fun toggleMaximize(f: PanelFrame) {
-        if (maximized === f) {
-            removeView(f)
-            (f.tag as? Pair<*, *>)?.let { (parent, index) ->
-                (parent as ViewGroup).addView(f, index as Int, f.getTag(TAG_LP) as ViewGroup.LayoutParams)
+        val target = if (maximized === f) null else f
+        for (i in 0 until grid.childCount) {
+            val row = grid.getChildAt(i) as ViewGroup
+            var rowHasTarget = false
+            for (k in 0 until row.childCount) {
+                val child = row.getChildAt(k)
+                val show = target == null || child === target
+                child.visibility = if (show) VISIBLE else GONE
+                if (child === target) rowHasTarget = true
+                (child.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                    if (k == 1) lp.marginStart = if (target == null) (4 * d).toInt() else 0
+                }
             }
-            grid.visibility = VISIBLE
-            f.maximized = false
-            maximized = null
-        } else {
-            maximized?.let { toggleMaximize(it) }
-            val p = f.parent as ViewGroup
-            f.tag = p to p.indexOfChild(f)
-            f.setTag(TAG_LP, f.layoutParams)
-            p.removeView(f)
-            grid.visibility = INVISIBLE
-            addView(f, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            f.maximized = true
-            maximized = f
+            row.visibility = if (target == null || rowHasTarget) VISIBLE else GONE
+            (row.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (target == null && i > 0) (4 * d).toInt() else 0
         }
+        frames.forEach { it.maximized = it === target }
+        maximized = target
+        grid.requestLayout()
     }
 
-    companion object { private const val TAG_LP = 0x7f0f0001 }
 }

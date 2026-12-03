@@ -5,7 +5,6 @@ import com.r9meter.model.LoudnessFrame
 import com.r9meter.model.MeterModel
 import com.r9meter.model.PluginState
 import com.r9meter.model.Preset
-import com.r9meter.model.SpectrumFrame
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.DataInputStream
@@ -48,6 +47,8 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
     @Volatile private var out: OutputStream? = null
     private val sender = Executors.newSingleThreadExecutor()
     private var lrBuf = FloatArray(2048)
+    private val lvPeak = FloatArray(10)
+    private val lvRms = FloatArray(10)
 
     fun start() {
         if (running) return
@@ -146,14 +147,12 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
             }
             HISTORY_RESET -> MeterModel.history.clear()
             LEVELS -> {
-                val n = p.get().toInt() and 0xFF
-                val peaks = FloatArray(n)
-                val rms = FloatArray(n)
+                val n = minOf(p.get().toInt() and 0xFF, lvPeak.size)
                 for (c in 0 until n) {
-                    peaks[c] = p.float
-                    rms[c] = p.float
+                    lvPeak[c] = p.float
+                    lvRms[c] = p.float
                 }
-                MeterModel.pushLevels(peaks, rms)
+                MeterModel.pushLevels(lvPeak, lvRms, n)
             }
             LOUDNESS -> {
                 val m = p.float; val st = p.float; val i = p.float; val mMax = p.float
@@ -170,21 +169,20 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
                 MeterModel.loudnessSeq++
             }
             SPECTRUM -> {
-                val t = p.get().toInt() and 0xFF
+                val f = MeterModel.spareSpectrum()
+                f.type = p.get().toInt() and 0xFF
                 val n = p.short.toInt() and 0xFFFF
-                val fMin = p.float; val fMax = p.float
-                val centers = if (t != 0) FloatArray(n) { p.float } else null
-                val db = FloatArray(n) { p.short / 100f }
-                MeterModel.spectrum = SpectrumFrame(t, fMin, fMax, centers, db)
-                MeterModel.spectrumSeq++
+                f.ensure(n)
+                f.fMin = p.float; f.fMax = p.float
+                if (f.type != 0) for (k in 0 until n) f.centers[k] = p.float
+                for (k in 0 until n) f.db[k] = p.short / 100f
+                MeterModel.publishSpectrum(f)
             }
             SPECTROGRAM -> {
                 val n = p.short.toInt() and 0xFFFF
                 MeterModel.spectrogram.fMin = p.float
                 MeterModel.spectrogram.fMax = p.float
-                val col = ByteArray(n)
-                p.get(col)
-                MeterModel.spectrogram.add(col)
+                MeterModel.spectrogram.add(p, n)
             }
             SOUND_FIELD -> {
                 val corr = p.float; val bal = p.float
@@ -192,8 +190,9 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
                 if (lrBuf.size < n * 2) lrBuf = FloatArray(n * 2)
                 for (k in 0 until n * 2) lrBuf[k] = p.short / 16384f
                 val bins = p.get().toInt() and 0xFF
-                val polar = FloatArray(bins) { (p.short.toInt() and 0xFFFF) / 16384f }
-                MeterModel.soundField.push(lrBuf, n, corr, bal, polar)
+                val polar = MeterModel.soundField.polar
+                for (k in 0 until bins) { val v = (p.short.toInt() and 0xFFFF) / 16384f; if (k < polar.size) polar[k] = v }
+                MeterModel.soundField.push(lrBuf, n, corr, bal)
             }
             LAYOUT -> {
                 MeterModel.layoutsJson = String(raw, 1, payloadLen, Charsets.UTF_8)

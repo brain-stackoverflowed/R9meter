@@ -28,7 +28,7 @@ fun Activity.makeButton(text: String, onClick: () -> Unit) = TextView(this).appl
     textSize = 15f
     gravity = Gravity.CENTER
     setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-    background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(0xFF242933.toInt()) }
+    background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(Col.BUTTON) }
     setOnClickListener { onClick() }
 }
 
@@ -81,13 +81,14 @@ private class Stepper(
         parent.addView(act.sectionLabel(label))
         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun btn(t: String, delta: Float) = act.makeButton(t) { set(value + delta) }.apply {
+            maxLines = 1; textSize = 13f; setPadding(0, paddingTop, 0, paddingBottom) // 버튼 글자가 두 줄로 깨지지 않게
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
         }
         row.addView(btn(fmtDelta(-big), -big))
         row.addView(btn(fmtDelta(-small), -small))
         valueView.apply {
-            setTextColor(Col.TEXT); textSize = 20f; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f)
+            setTextColor(Col.TEXT); textSize = 17f; gravity = Gravity.CENTER; maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.9f)
         }
         row.addView(valueView)
         row.addView(btn(fmtDelta(small), small))
@@ -96,7 +97,7 @@ private class Stepper(
         refresh()
     }
 
-    private fun fmtDelta(v: Float) = if (kotlin.math.abs(v) < 1f) String.format(Locale.US, "%+.1f", v) else String.format(Locale.US, "%+.0f", v)
+    private fun fmtDelta(v: Float) = (if (kotlin.math.abs(v) < 1f) String.format(Locale.US, "%+.1f", v).replace("0.", ".") else String.format(Locale.US, "%+.0f", v)).replace('-', '−')
 
     fun set(v: Float) {
         value = (Math.round(v.coerceIn(lo, hi) * 10f) / 10f)
@@ -155,7 +156,7 @@ fun Activity.showTargetsDialog(server: MeterServer) {
     }
     col.addView(gateGroup)
 
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Targets")
         .setView(ScrollView(this).apply { addView(col) })
         .setPositiveButton("닫기", null)
@@ -172,7 +173,7 @@ fun Activity.showLoudnessOptions(server: MeterServer) {
     check(col, "트랜스포트 정지 중에도 측정 (DAW 밖 호스트용)", MeterModel.state.measureWhenStopped) {
         server.sendState(JSONObject().put("measureWhenStopped", it))
     }
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Loudness 옵션").setView(col).setPositiveButton("닫기", null).show()
 }
 
@@ -182,7 +183,7 @@ fun Activity.showHistoryOptions() {
     check(col, "Short-term 트레이스", Prefs.showS) { Prefs.showS = it }
     check(col, "Momentary 트레이스", Prefs.showM) { Prefs.showM = it }
     col.addView(sectionLabel("핀치: 시간축 확대 · 길게 누르기: 수치 보기 · 더블탭: 확대 초기화\nCSV 내보내기는 PC 플러그인 창에서"))
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("History 옵션").setView(col).setPositiveButton("닫기", null).show()
 }
 
@@ -201,7 +202,7 @@ fun Activity.showLevelsOptions(server: MeterServer) {
     choice(col, "Readout Type", listOf("Peak Hold", "Peak", "RMS"), Prefs.readout) { Prefs.readout = it }
     choice(col, "Color", listOf("Green", "Blue", "Mono"), Prefs.levelColor) { Prefs.levelColor = it }
     col.addView(sectionLabel("더블탭: 피크홀드 · 클립 표시 리셋"))
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Levels 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
 }
 
@@ -235,7 +236,7 @@ fun Activity.showSpectrumOptions(server: MeterServer) {
     choice(col, "Peak Hold Time", Prefs.peakHoldNames.toList(), Prefs.specPeakIdx) { Prefs.specPeakIdx = it }
     fftChoices(col, server)
     choice(col, "표시 범위", listOf("60 dB", "90 dB", "120 dB"), Prefs.specRange) { Prefs.specRange = it }
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Spectrum 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
 }
 
@@ -248,7 +249,7 @@ fun Activity.showSpectrogramOptions(server: MeterServer) {
     choice(col, "바닥 레벨", listOf("−80 dB", "−100 dB", "−120 dB"), Prefs.sgFloor) { Prefs.sgFloor = it }
     col.addView(sectionLabel("FFT (Spectrum과 공유)"))
     fftChoices(col, server)
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Spectrogram 옵션").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
 }
 
@@ -259,6 +260,18 @@ fun Activity.showSoundFieldOptions(server: MeterServer) {
         server.sendState(JSONObject().put("polarDetection", it))
     }
     col.addView(sectionLabel("미터를 탭하면 잔상이 지워집니다. 클립된 샘플은 빨간 점."))
-    AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("Sound Field 옵션").setView(col).setPositiveButton("닫기", null).show()
+}
+
+
+/** 앱 설정 (헤더 ⚙): 성능 */
+fun Activity.showAppSettings(onChanged: () -> Unit) {
+    val col = column()
+    col.addView(sectionLabel("성능 — R9은 발열이 쌓이면 느려지거나 멈춥니다"))
+    check(col, "60fps로 그리기 (기본 30fps, 켜면 발열 증가)", Prefs.fps60) { Prefs.fps60 = it; onChanged() }
+    check(col, "저지연 WiFi (끊김이 있을 때만 켜세요, 전력 사용 증가)", Prefs.lowLatencyWifi) { Prefs.lowLatencyWifi = it; onChanged() }
+    col.addView(sectionLabel("패널이 많을수록 무거워집니다. 자주 보는 패널만 레이아웃에 두는 것을 권장합니다."))
+    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        .setTitle("앱 설정").setView(col).setPositiveButton("닫기", null).show()
 }

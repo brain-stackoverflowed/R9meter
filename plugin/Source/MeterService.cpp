@@ -299,16 +299,23 @@ void MeterService::handleNetwork()
     sendLoudness();
     if (socket == nullptr) return;
 
-    sendLevels();
+    // R9(구형 SD660, RAM 3GB)의 부담과 발열을 줄이기 위해 전송률을 낮춤:
+    // Levels 30 Hz, Spectrum / Sound Field 20 Hz, Spectrogram 최대 20 Hz
+    ++frameCounter;
+    if ((frameCounter & 1) == 0)
+        sendLevels();
     if (socket == nullptr) return;
 
-    // 스펙트로그램: 새 FFT 프레임마다 (Pause 중에는 멈춤 — Insight와 동일)
     const bool newFft = spectrum.takeNewFrame();
-    if (newFft && ! paused.load())
+    const auto nowMs = juce::Time::getMillisecondCounterHiRes();
+    if (newFft && ! paused.load() && nowMs - lastSpectrogramMs >= 48.0)
+    {
+        lastSpectrogramMs = nowMs;
         sendSpectrogram();
+    }
+    if (socket == nullptr) return;
 
-    // Spectrum / Sound Field: 30 Hz
-    if ((++frameCounter & 1) == 0)
+    if (frameCounter % 3 == 0)
     {
         sendSpectrum();
         sendSoundField();
@@ -333,7 +340,7 @@ void MeterService::sendSpectrum()
     out.writeByte ((char) s.spectrumType);
     if (s.spectrumType == 0)
     {
-        spectrum.linearSpectrum (512, fMin, fMax, scratch);
+        spectrum.linearSpectrum (256, fMin, fMax, scratch);
         out.writeShort ((short) scratch.size());
         out.writeFloat (fMin);
         out.writeFloat (fMax);
@@ -353,7 +360,7 @@ void MeterService::sendSpectrum()
 void MeterService::sendSpectrogram()
 {
     const float fMin = 20.0f, fMax = (float) juce::jmin (20000.0, spectrum.getSampleRate() * 0.5);
-    spectrum.linearSpectrum (256, fMin, fMax, scratch, false);
+    spectrum.linearSpectrum (192, fMin, fMax, scratch, false);
     juce::MemoryOutputStream out (300);
     out.writeShort ((short) scratch.size());
     out.writeFloat (fMin);
@@ -365,7 +372,7 @@ void MeterService::sendSpectrogram()
 
 void MeterService::sendSoundField()
 {
-    soundField.takePoints (scratch, 512);
+    soundField.takePoints (scratch, 256);
     juce::MemoryOutputStream out (4096);
     out.writeFloat (soundField.correlation());
     out.writeFloat (soundField.balance());

@@ -42,6 +42,7 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
     private var lastSeq = -1L
     private var lastState: PluginState? = null
     private var animating = false
+    private var fitW = -1f
 
     override fun needsRedraw(): Boolean {
         val changed = MeterModel.loudnessSeq != lastSeq || MeterModel.state !== lastState || layoutOrPrefsChanged()
@@ -77,17 +78,29 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         val h = height.toFloat()
 
         // 아래쪽: 타깃 프리셋 상자
-        val boxH = 34f * d
+        val boxH = (if (compact) 28f else 34f) * d
         val boxW = minOf(w - pad * 2, 260f * d)
         presetBox.set((w - boxW) / 2, h - pad - boxH, (w + boxW) / 2, h - pad)
         c.drawLine(pad, presetBox.top - 8f * d, w - pad, presetBox.top - 8f * d, sep)
         c.drawRoundRect(presetBox, 4f * d, 4f * d, boxStroke)
-        c.drawText("⫶  ${MeterModel.presetName}", presetBox.left + 12f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
+        boxText.fitTextSize("≡  ${MeterModel.presetName}", presetBox.width() - 40f * d, 14f * d, 9f * d)
+        c.drawText("≡  ${MeterModel.presetName}", presetBox.left + 12f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
         c.drawText("▾", presetBox.right - 22f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
 
-        val bottomRowY = presetBox.top - 18f * d  // LRA / True Peak 줄 기준선
-        val numbersBase = bottomRowY - 30f * d     // 큰 숫자 기준선
         val colW = w / 3f
+        // 칸 너비에 맞춰 글자 크기 자동 조절 (작은 칸에서 숫자가 겹치지 않게)
+        if (fitW != w) {
+            fitW = w
+            unit.textSize = 11f * d
+            big.fitTextSize("−88.8", colW - unit.measureText("LUFS") - 14f * d, (if (compact) 34f else 44f) * d, 14f * d)
+            val half = w / 2f
+            smallLabel.fitTextSize("True Peak", half * 0.42f, 13f * d, 8f * d)
+            small.fitTextSize("−88.8", half * 0.32f, 20f * d, 9f * d)
+            colLabel.fitTextSize("Short Term", colW - 6f * d, 12f * d, 8f * d)
+            barLabel.textSize = colLabel.textSize
+        }
+        val bottomRowY = presetBox.top - 14f * d          // LRA / True Peak 줄 기준선
+        val numbersBase = bottomRowY - small.textSize - 12f * d // 큰 숫자 기준선
         val cx = floatArrayOf(colW * 0.5f, colW * 1.5f, colW * 2.5f)
 
         if (!compact) {
@@ -110,8 +123,8 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         // LRA / True Peak
         val lraBad = L.lra.isValid() && (L.lra < st.lraMin || L.lra > st.lraMax)
         val tpBad = L.truePeakMax.isValid() && L.truePeakMax > st.peakTarget
-        drawSmall(c, if (st.gate == "dialogue") "LRA (DIA)" else "LRA", tLra.get(L.lra), "LU", w * 0.30f, bottomRowY, if (lraBad) Col.RED else Col.TEXT)
-        drawSmall(c, "True Peak", tTp.get(L.truePeakMax), "dB", w * 0.74f, bottomRowY, if (tpBad) Col.RED else Col.TEXT)
+        drawSmall(c, if (st.gate == "dialogue") "LRA (DIA)" else "LRA", tLra.get(L.lra), "LU", w * 0.24f, bottomRowY, if (lraBad) Col.RED else Col.TEXT)
+        drawSmall(c, "True Peak", tTp.get(L.truePeakMax), "dB", w * 0.72f, bottomRowY, if (tpBad) Col.RED else Col.TEXT)
 
         if (L.paused || st.paused || !st.measuring) {
             c.drawText(if (L.paused || st.paused) "PAUSED" else "정지 — 재생하면 측정", w - pad, pad + warn.textSize, warn)
@@ -122,17 +135,17 @@ class LoudnessView(ctx: Context, private val compact: Boolean, private val onPre
         big.color = color
         val vw = big.measureText(value)
         val uw = unit.measureText(u)
-        val x = centerX + (vw - uw - 6f * d) / 2f - 4f * d
+        val x = centerX + (vw - uw) / 2f - 3f * d
         c.drawText(value, x, base, big)
         if (tag != null) c.drawText(tag, x + 6f * d, base - unit.textSize * 1.25f, unit)
         c.drawText(u, x + 6f * d, base, unit)
     }
 
     private fun drawSmall(c: Canvas, label: String, value: String, u: String, x: Float, base: Float, color: Int) {
-        c.drawText(label, x - 10f * d, base, smallLabel)
+        c.drawText(label, x - 6f * d, base, smallLabel)
         small.color = color
-        c.drawText(value, x + 4f * d, base, small)
-        c.drawText(u, x + 10f * d + small.measureText(value), base, unit)
+        c.drawText(value, x, base, small)
+        c.drawText(u, x + 4f * d + small.measureText(value), base, unit)
     }
 
     private fun drawBars(c: Canvas, sc: LoudScale, st: PluginState, L: LoudnessFrame, pad: Float, bottomLimit: Float, cx: FloatArray, colW: Float) {
