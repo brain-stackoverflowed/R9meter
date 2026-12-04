@@ -52,7 +52,6 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private lateinit var host: LayoutHost
     private lateinit var status: TextView
     private lateinit var layoutName: TextView
-    private lateinit var presetBtn: TextView
     private lateinit var pauseBtn: TextView
     private lateinit var holdBtn: TextView
     private lateinit var combo: ComboScene
@@ -86,40 +85,43 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         lastHeader = ""
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Col.BG) }
 
-        // 1줄: 연결 상태 + 레이아웃 ◀ 이름 ▶
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10f), dp(6f), dp(8f), dp(2f)) }
-        status = TextView(this).apply { setTextColor(Col.DIM); textSize = 12f; maxLines = 1 }
-        top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val prev = makeButton("◀") { switchLayout(-1) }
+        // 헤더 한 줄: ● · ◀ 레이아웃 이름 ▶ · Reset Pause Hold · ⚙
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8f), dp(4f), dp(4f), dp(4f)) }
+        fun plain(t: String, size: Float, onClick: () -> Unit) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(Col.LEVEL); gravity = Gravity.CENTER; isSingleLine = true
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f)); setOnClickListener { onClick() }
+        }
+        // 연결 상태: 점만 (끊겼을 때만 PC에 넣을 주소를 작게 표시)
+        status = TextView(this).apply {
+            textSize = 11f; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { android.widget.Toast.makeText(this@MainActivity, statusDetail(), android.widget.Toast.LENGTH_LONG).show() }
+        }
+        top.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        top.addView(plain("◀", 13f) { switchLayout(-1) })
         // 가운데 이름을 누르면 패널 조합 화면
         layoutName = TextView(this).apply {
-            setTextColor(Col.TEXT); textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(8f), dp(6f), dp(8f), dp(6f)); maxLines = 1
+            setTextColor(Col.TEXT); textSize = 13f; gravity = Gravity.CENTER; isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(2f), dp(8f), dp(2f), dp(8f))
             setOnClickListener { openCombo() }
         }
-        val next = makeButton("▶") { switchLayout(+1) }
-        top.addView(prev)
-        top.addView(layoutName, LinearLayout.LayoutParams(dp(96f), ViewGroup.LayoutParams.WRAP_CONTENT))
-        top.addView(next)
-        val gear = makeButton("⚙") {
+        top.addView(layoutName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(plain("▶", 13f) { switchLayout(+1) })
+        fun small(t: String, onClick: () -> Unit) = makeButton(t, onClick).apply {
+            textSize = 12f; isSingleLine = true; setPadding(dp(9f), dp(6f), dp(9f), dp(6f))
+        }
+        val resetBtn = small("Reset") { server.sendCommand("reset"); MeterModel.history.clear() }
+        pauseBtn = small("Pause") { server.sendCommand(if (MeterModel.state.paused) "resume" else "pause") }
+        holdBtn = small("Hold") { server.sendState(JSONObject().put("hold", !MeterModel.state.hold)) }
+        for (b in listOf(resetBtn, pauseBtn, holdBtn))
+            top.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4f) })
+        top.addView(plain("⚙", 15f) {
             showAppSettings(onChanged = { applyPowerSettings() }, onTheme = { name ->
                 applyTheme(name)
                 server.sendState(JSONObject().put("themeActive", name)) // PC 플러그인도 기억
             })
-        }
-        top.addView(gear, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+        }.apply { setTextColor(Col.DIM) })
         root.addView(top)
-
-        // 2줄: 타깃 프리셋 + Reset / Pause / Hold
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8f), dp(4f), dp(8f), dp(6f)) }
-        presetBtn = makeButton("EBU R128") { showTargetsDialog(server) }.apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val resetBtn = makeButton("Reset") { server.sendCommand("reset"); MeterModel.history.clear() }
-        pauseBtn = makeButton("Pause") { server.sendCommand(if (MeterModel.state.paused) "resume" else "pause") }
-        holdBtn = makeButton("Hold") { server.sendState(JSONObject().put("hold", !MeterModel.state.hold)) }
-        bar.addView(presetBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        for (b in listOf(resetBtn, pauseBtn, holdBtn))
-            bar.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
-        root.addView(bar)
 
         host = LayoutHost(this) { id -> createMeter(id) }
         root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -171,13 +173,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private fun applyActive() {
         val ids = ComboLayout.parse(Prefs.combo)
         if (ids.isNotEmpty()) {
-            layoutName.text = "조합 ▾"
+            layoutName.text = "조합"
             currentPreset = ComboLayout.build(ids)
             host.apply(currentPreset)
             return
         }
         val p = layouts.optJSONArray("presets")?.optJSONObject(activeLayout) ?: return
-        layoutName.text = p.optString("name", "Layout") + " ▾"
+        layoutName.text = p.optString("name", "Layout")
         currentPreset = p
         host.apply(p)
     }
@@ -273,13 +275,16 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         val key = "$conn|${MeterModel.presetName}|${st.paused}|${st.hold}"
         if (key == lastHeader) return
         lastHeader = key
-        status.text = conn
+        // 연결되면 초록 점만, 끊기면 회색 점 + PC에 넣을 주소
+        status.text = if (MeterModel.connected) "●" else "○ ${localIp()}"
         status.setTextColor(if (MeterModel.connected) Col.GREEN else Col.DIM)
-        presetBtn.text = "≡  ${MeterModel.presetName}"
         pauseBtn.text = if (st.paused) "Resume" else "Pause"
         pauseBtn.setTextColor(if (st.paused) Col.YELLOW else Col.TEXT)
         holdBtn.setTextColor(if (st.hold) Col.GREEN else Col.DIM)
     }
+
+    private fun statusDetail(): String =
+        if (MeterModel.connected) "연결됨 — ${MeterModel.peer}" else "대기 중 — PC 플러그인에 ${localIp()} : ${MeterServer.DEFAULT_PORT} 입력"
 
     private fun localIp(): String = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()

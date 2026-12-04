@@ -24,10 +24,11 @@ import kotlin.math.sin
  */
 class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
     override val title = "Spectrogram"
-    private val image = ScrollImage(512)
+    private val image = ScrollImage()
 
     private val plotBg = Paints.fill(Col.PLOT)
-    private val tickText = Paints.text(Col.TICK, 10.5f * d)
+    private val tickText = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.RIGHT)  // 축 숫자 오른쪽 정렬
+    private val timeGrid = Paints.stroke(0x38FFFFFF, 1f * d)
     private val tickCenter = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.CENTER)
     private val grid = Paints.stroke(0x40FFFFFF, 1f * d)
     private val pillBg = Paints.fill(Col.BUTTON)
@@ -116,39 +117,50 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
 
     override fun onDraw(c: Canvas) {
         dirty = false
+        c.drawColor(Col.PANEL)
+        if (Prefs.sgMode == 1) draw3D(c) else draw2D(c)
+        lastTotal = MeterModel.spectrogram.total
+
+        // 2D/3D 버튼 (오른쪽 위) — 큰 패널에서만
+        if (isLarge) {
+            val mw = pillText.measureText("3D") + 18f * d
+            modePill.set(width - 8f * d - mw, 6f * d, width - 8f * d, 6f * d + pillText.textSize + 10f * d)
+            c.drawRoundRect(modePill, 6f * d, 6f * d, pillBg)
+            c.drawText(if (Prefs.sgMode == 1) "2D" else "3D", modePill.centerX(), modePill.centerY() + pillText.textSize * 0.35f, pillText)
+        } else modePill.setEmpty()
+    }
+
+    private fun feed() {
         image.setPalette(Prefs.sgColor, floorDb(), topDb())
         image.ingest(speed())
         val sg0 = MeterModel.spectrogram
         image.setTilt(when (Prefs.sgTilt) { 1 -> 3f; 2 -> 4.5f; 3 -> 6f; else -> 0f }, sg0.fMin, sg0.fMax)
-        lastTotal = MeterModel.spectrogram.total
-        c.drawColor(Col.PANEL)
-        if (Prefs.sgMode == 1) draw3D(c) else draw2D(c)
-
-        // 2D/3D 버튼 (오른쪽 위)
-        val mw = pillText.measureText("3D") + 18f * d
-        modePill.set(width - 8f * d - mw, 6f * d, width - 8f * d, 6f * d + pillText.textSize + 10f * d)
-        c.drawRoundRect(modePill, 6f * d, 6f * d, pillBg)
-        c.drawText(if (Prefs.sgMode == 1) "2D" else "3D", modePill.centerX(), modePill.centerY() + pillText.textSize * 0.35f, pillText)
     }
 
     // ───────── 2D ─────────
     private fun draw2D(c: Canvas) {
         val pad = 8f * d
         val vertical = Prefs.sgOrient == 1
-        pl = pad; pt = pad + pillText.textSize + 14f * d
-        pr = width - pad - 30f * d
-        pb = height - pad - tickCenter.textSize - 6f * d
+        pl = Math.round(pad).toFloat(); pt = Math.round(if (isLarge) pad + pillText.textSize + 14f * d else pad).toFloat()
+        pr = Math.round(width - pad - 30f * d).toFloat()
+        pb = Math.round(height - pad - tickCenter.textSize - 6f * d).toFloat()
         if (pb - pt < 20f * d) return
+        // 화면 픽셀 1:1 (가로 = 주파수 축 픽셀, 세로 = 시간 축 픽셀)
+        val freqLen = if (!vertical) pr - pl else pb - pt
+        val timeLen = if (!vertical) pb - pt else pr - pl
+        image.configure(freqLen.toInt(), timeLen.toInt())
+        feed()
+        val vis = image.visibleRows(timeLen)
         r.set(pl, pt, pr, pb); c.drawRect(r, plotBg)
         val sg = MeterModel.spectrogram
         val lnMin = ln(sg.fMin); val lnSpan = ln(sg.fMax) - lnMin
         val rowSec = image.rowSeconds
-        val totalSec = 512 * rowSec
+        val totalSec = vis * rowSec
 
         val off = scrollOffset()
         if (!vertical) {
-            c.save(); c.clipRect(pl, pt, pr, pb); c.translate(0f, -off * (pb - pt) / 512f)
-            image.draw(c, pl, pt, pr, pb, 512, 4)
+            c.save(); c.clipRect(pl, pt, pr, pb); c.translate(0f, -off * image.rowPx)
+            image.draw(c, pl, pt, vis + 4)
             c.restore()
             for (f in FREQS) {
                 if (f > sg.fMax) break
@@ -156,21 +168,21 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
                 c.drawLine(x, pt, x, pb, grid)
                 c.drawText(Fmt.freq(f), x, height - pad, tickCenter)
             }
-            drawTimeTicks(c, totalSec) { frac -> pt + frac * (pb - pt) }
+            drawTimeTicks(c, totalSec) { frac -> pt + frac * vis * image.rowPx }
         } else {
             c.save()
             c.clipRect(pl, pt, pr, pb)
             c.translate(pr, pb); c.rotate(-90f); c.scale(1f, -1f)
-            c.translate(0f, -off * (pr - pl) / 512f)
-            image.draw(c, 0f, 0f, pb - pt, pr - pl, 512, 4)
+            c.translate(0f, -off * image.rowPx)
+            image.draw(c, 0f, 0f, vis + 4)
             c.restore()
             for (f in FREQS) {
                 if (f > sg.fMax) break
                 val y = pb - (ln(f) - lnMin) / lnSpan * (pb - pt)
                 c.drawLine(pl, y, pr, y, grid)
-                c.drawText(Fmt.freq(f), pr + 5f * d, y + tickText.textSize * 0.35f, tickText)
+                c.drawText(Fmt.freq(f), width - 8f * d, y + tickText.textSize * 0.35f, tickText)
             }
-            drawTimeTicks(c, totalSec, horizontal = true) { frac -> pr - frac * (pr - pl) }
+            drawTimeTicks(c, totalSec, horizontal = true) { frac -> pr - frac * vis * image.rowPx }
         }
 
         // 손가락 위치 말풍선 (Spectrogram 전용)
@@ -180,7 +192,7 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
             if (!vertical) { fFrac = (tx - pl) / (pr - pl); tFrac = (ty - pt) / (pb - pt) }
             else { fFrac = (pb - ty) / (pb - pt); tFrac = (pr - tx) / (pr - pl) }
             val freq = exp(lnMin + fFrac * lnSpan)
-            val age = (tFrac * 512).toInt()
+            val age = (tFrac * timeLen / image.rowPx).toInt()
             val bin = (fFrac * image.bins).toInt().coerceIn(0, image.bins - 1)
             val v = image.valueAt(age, bin)
             val dbTxt = if (v < 0) "—" else Fmt.lufs(v * 120f / 255f - 120f) + " dB"
@@ -197,8 +209,13 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
         while (t < totalSec) {
             val p = pos(t / totalSec)
             val label = "−${t.toInt()}s"
-            if (!horizontal) c.drawText(label, pr + 5f * d, p + tickText.textSize * 0.35f, tickText)
-            else c.drawText(label, p, height - 8f * d, tickCenter)
+            if (!horizontal) {
+                c.drawLine(pl, p, pr, p, timeGrid)   // 시간 눈금선
+                c.drawText(label, width - 8f * d, p + tickText.textSize * 0.35f, tickText)
+            } else {
+                c.drawLine(p, pt, p, pb, timeGrid)
+                c.drawText(label, p, height - 8f * d, tickCenter)
+            }
             t += step
         }
     }
@@ -232,19 +249,22 @@ class SpectrogramView(ctx: Context, private val onOptions: () -> Unit) : MeterVi
 
     private fun draw3D(c: Canvas) {
         val pad = 8f * d
-        // 카메라 버튼
-        val bh = pillText.textSize + 10f * d
+        image.configure(512, 1024)
+        feed()
+        // 카메라 버튼 — 큰 패널에서만
+        val bh = if (isLarge) pillText.textSize + 10f * d else 0f
         val avail = width - pad * 2 - (pillText.measureText("3D") + 26f * d)
         val bw = (avail - 4f * d * 4) / 5f
         pillText.fitTextSize("Front Low", bw - 6f * d, 11f * d, 8f * d)
         for (i in 0 until 5) {
+            if (!isLarge) { camPills[i].setEmpty(); continue }
             val x = pad + i * (bw + 4f * d)
             camPills[i].set(x, 6f * d, x + bw, 6f * d + bh)
             c.drawRoundRect(camPills[i], 6f * d, 6f * d, if (Prefs.sgCamera == i) pillOn else pillBg)
             c.drawText(CAMERAS[i], camPills[i].centerX(), camPills[i].centerY() + pillText.textSize * 0.35f, pillText)
         }
         pillText.textSize = 11f * d
-        pl = pad; pt = 6f * d + bh + 6f * d; pr = width - pad; pb = height - pad
+        pl = pad; pt = if (isLarge) 6f * d + bh + 6f * d else pad; pr = width - pad; pb = height - pad
         if (pb - pt < 30f * d) return
         if (camKey != Prefs.sgCamera) {
             camKey = Prefs.sgCamera

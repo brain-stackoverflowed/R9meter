@@ -41,6 +41,7 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
     private val plot = RectF()
     private val label = Paints.text(Col.TICK, 11f * d)
     private val labelC = Paints.text(Col.TICK, 11f * d, align = Paint.Align.CENTER)
+    private val labelR = Paints.text(Col.TICK, 11f * d, align = Paint.Align.RIGHT)
     private val marker = Paints.fill(Col.GREEN)
     private val pillStroke = Paints.stroke(0xFF4A505A.toInt(), 1f * d)
     private val pillSel = Paints.stroke(Col.GREEN, 1.4f * d)
@@ -145,12 +146,12 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
 
         c.drawColor(Col.PANEL)
         val pad = 10f * d
-        val pillH = 30f * d
+        val pillH = if (isLarge) 30f * d else 0f   // 모드 버튼은 큰 패널에서만
         val meterW = (if (Prefs.sfCorr == 1) 52f else 30f) * d
         val areaL = pad + 6f * d
         val areaR = width - pad - meterW
         val areaT = pad
-        val areaB = height - pad - pillH - 22f * d
+        val areaB = height - pad - pillH - (if (isLarge) 22f else 14f) * d
         val aw = areaR - areaL
         val ah = areaB - areaT
 
@@ -217,9 +218,10 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         val mx = width - pad - 15f * d
         val mTop = areaT + 8f * d; val mBot = areaB
         c.drawLine(mx, mTop, mx, mBot, frame)
-        c.drawText("+1", mx + 5f * d, mTop + label.textSize * 0.4f, label)
-        c.drawText("0", mx + 5f * d, (mTop + mBot) / 2 + label.textSize * 0.35f, label)
-        c.drawText("−1", mx + 5f * d, mBot + label.textSize * 0.35f, label)
+        // 축 숫자 오른쪽 정렬
+        c.drawText("+1", width - pad, mTop + label.textSize * 0.4f, labelR)
+        c.drawText("0", width - pad, (mTop + mBot) / 2 + label.textSize * 0.35f, labelR)
+        c.drawText("−1", width - pad, mBot + label.textSize * 0.35f, labelR)
         fun corrY(v: Float) = mTop + (1f - (v.coerceIn(-1f, 1f) + 1f) / 2f) * (mBot - mTop)
         val cyAll = corrY(corrS.value)
         marker.color = if (corrS.value < 0f) Col.RED else Col.GREEN
@@ -237,7 +239,8 @@ class SoundFieldView(ctx: Context, private val onOptions: () -> Unit) : MeterVie
         }
         marker.color = Col.GREEN
 
-        // 모드 버튼
+        // 모드 버튼 (큰 패널에서만)
+        if (!isLarge) { for (p in pills) p.setEmpty(); return }
         val names = arrayOf("Polar Sample", "Polar Level", "Lissajous")
         val pw = minOf((width - pad * 2) / 3f, 120f * d)
         pillText.fitTextSize("Polar Sample", pw - 12f * d, 13f * d, 8f * d)

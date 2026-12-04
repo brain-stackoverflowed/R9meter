@@ -20,7 +20,7 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
     override val title = "Loudness"
 
     private val fillPaint = Paints.fill(Col.GREEN)
-    private val tick = Paints.text(Col.TICK, 10.5f * d)
+    private val tick = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.RIGHT)  // 축 숫자 오른쪽 정렬
     private val rule = Paints.stroke(Col.TICK, 1f * d)
     private val barLabel = Paints.text(Col.DIM, 11.5f * d, Paints.bold, Paint.Align.CENTER)
     private val big = Paints.text(Col.GREEN, 40f * d, Paints.light, Paint.Align.RIGHT)
@@ -88,8 +88,11 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
         }
 
         // 아래에서 위로 쌓는 높이
-        val boxH = 30f * d
-        val numbersBlock = barLabel.textSize + 6f * d + big.textSize + 10f * d + small.textSize + 12f * d + 10f * d + boxH
+        // 타깃 프리셋 버튼은 큰 패널에서만 (작은·중간은 숫자 위주)
+        val showPreset = isLarge
+        val boxH = if (showPreset) 30f * d else 0f
+        val numbersBlock = barLabel.textSize + 6f * d + big.textSize + 10f * d + small.textSize +
+            (if (showPreset) 12f * d + 10f * d + boxH else 4f * d)
         val tall = h - pad * 2 - numbersBlock >= 170f * d
         val blockTop = if (tall) h - pad - numbersBlock else (h - numbersBlock) / 2f
 
@@ -97,7 +100,7 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
         if (tall) drawBars(c, sc, st, L, pad, blockTop - 4f * d)
 
         var y = blockTop + barLabel.textSize
-        val names = arrayOf("Short Term", "Integrated", "Momentary")
+        val names = if (isSmall) arrayOf("S", "I", "M Max") else arrayOf("Short Term", "Integrated", "Momentary")
         for (k in 0..2) c.drawText(names[k], cx[k], y, barLabel)
         y += 6f * d + big.textSize
         val unitStr = if (sc.relative) "LU" else MeterModel.unit
@@ -115,6 +118,7 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
         drawSmall(c, if (st.gate == "dialogue") "LRA (DIA)" else "LRA", tLra.get(L.lra), "LU", w * 0.27f, y, if (lraBad) Col.RED else Col.TEXT)
         drawSmall(c, "True Peak", tTp.get(L.truePeakMax), "dB", w * 0.70f, y, if (tpBad) Col.RED else Col.TEXT)
 
+        if (!showPreset) { presetBox.setEmpty() } else {
         y += 12f * d
         c.drawLine(pad, y, w - pad, y, sep)
         y += 10f * d
@@ -124,6 +128,7 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
         boxText.fitTextSize("≡   ${MeterModel.presetName}", boxW - 40f * d, 13f * d, 9f * d)
         c.drawText("≡   ${MeterModel.presetName}", presetBox.left + 12f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
         c.drawText("▾", presetBox.right - 20f * d, presetBox.centerY() + boxText.textSize * 0.35f, boxText)
+        }
 
         if (L.paused || st.paused || !st.measuring)
             c.drawText(if (L.paused || st.paused) "PAUSED" else "정지 — 측정 멈춤", w - pad, pad + warn.textSize, warn)
@@ -182,10 +187,11 @@ class LoudnessView(ctx: Context, private val onPresetClick: () -> Unit, private 
             // 눈금 + 촘촘한 가이드 (자 눈금처럼 짧은 선)
             val tx = x1 + 4f * d
             for (gv in sc.guides) { val gy = yOf(gv); c.drawLine(tx, gy, tx + 3f * d, gy, rule) }
+            val labelRight = tx + 9f * d + tick.measureText("−Inf")
             for ((tv, label) in sc.ticks) {
                 val ty = yOf(tv)
                 c.drawLine(tx, ty, tx + 6f * d, ty, rule)
-                c.drawText(label, tx + 9f * d, ty + tick.textSize * 0.35f, tick)
+                c.drawText(label, labelRight, ty + tick.textSize * 0.35f, tick)
             }
         }
     }

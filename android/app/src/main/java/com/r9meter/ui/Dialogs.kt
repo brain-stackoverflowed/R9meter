@@ -26,6 +26,8 @@ fun Activity.makeButton(text: String, onClick: () -> Unit) = TextView(this).appl
     this.text = text
     setTextColor(Col.TEXT)
     textSize = 15f
+    isSingleLine = true
+    ellipsize = android.text.TextUtils.TruncateAt.END
     gravity = Gravity.CENTER
     setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
     background = GradientDrawable().apply { cornerRadius = dp(8f).toFloat(); setColor(Col.BUTTON) }

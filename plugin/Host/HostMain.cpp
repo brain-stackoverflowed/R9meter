@@ -177,7 +177,7 @@ class HostApp : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override { return "R9 Meter Host"; }
-    const juce::String getApplicationVersion() override { return "0.5.1"; }
+    const juce::String getApplicationVersion() override { return "0.6.0"; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise (const juce::String&) override

@@ -34,7 +34,7 @@ class LevelsView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ct
     private val holdPaint = Paints.stroke(Col.RED, 2.5f * d)
     private val topLine = Paints.stroke(0xFF3A3D42.toInt(), 3f * d)
     private val rule = Paints.stroke(Col.TICK, 1f * d)
-    private val tickText = Paints.text(Col.TICK, 10.5f * d, Paints.bold)
+    private val tickText = Paints.text(Col.TICK, 10.5f * d, Paints.bold, Paint.Align.RIGHT)  // 축 숫자 오른쪽 정렬
     private val readText = Paints.text(Col.TEXT, 12.5f * d, Paints.bold, Paint.Align.CENTER)
     private val readLabel = Paints.text(Col.TEXT, 10.5f * d, align = Paint.Align.RIGHT)
     private val chText = Paints.text(Col.DIM, 12f * d, align = Paint.Align.CENTER)
@@ -135,16 +135,20 @@ class LevelsView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ct
 
         // 수치 라벨
         val labelX = if (perBar) xs[0] - 6f * d else xs[0] + barW + gap + scaleW / 2f + readLabel.measureText("Peak") / 2f
-        c.drawText("Peak", labelX, line1, readLabel)
-        c.drawText("RMS", labelX, line2, readLabel)
+        if (!isSmall) {   // 작은 패널: 라벨 없이 숫자만
+            c.drawText("Peak", labelX, line1, readLabel)
+            c.drawText("RMS", labelX, line2, readLabel)
+        }
 
         fun drawScale(x: Float) {
             if (!kType && ds != null) for (gv in ds.guides) { val gy = yOf(gv); c.drawLine(x, gy, x + 3f * d, gy, rule) }
             val ticks = if (kType && ks != null) ks.ticks else ds?.ticks ?: emptyList()
-            for ((tv, label) in ticks) {
+            for (ti in ticks.indices) {
+                val (tv, label) = ticks[ti]
                 val ty = yOf(tv)
                 c.drawLine(x, ty, x + 6f * d, ty, rule)
-                c.drawText(label, x + 9f * d, ty + tickText.textSize * 0.35f, tickText)
+                if (isSmall && ti % 2 == 1) continue   // 작은 패널: 눈금 숫자 절반만
+                c.drawText(label, x + 9f * d + tickText.measureText("−Inf"), ty + tickText.textSize * 0.35f, tickText)
             }
         }
         if (!perBar) drawScale(xs[0] + barW + gap)

@@ -60,7 +60,7 @@ struct MeterSettings
     int polarDetection = 0;              // 0 Peak 1 RMS 2 Envelope
     bool scopeFollow = true;             // 오실로스코프 Follow Pitch
     int specPoints = 512;                // Spectrum 점 수 (256 / 512 / 1024 / 2048)
-    int sgBins = 512;                    // Spectrogram 빈 수 (256 / 512 / 1024)
+    int sgBins = 1024;                   // Spectrogram 빈 수 (256 / 512 / 1024) — R9 화면 약 900 px를 1:1로 채우려면 1024
     // Intelligibility
     int relaySource = -1;                // Relay 슬롯 (−1 = 없음)
     int listenerEnv = 0;                 // 0 Low 1 Medium 2 High Noise

@@ -38,7 +38,7 @@ data class PluginState(
     val sgOverlap: Float = 0.75f,
     val scopeFollow: Boolean = true,
     val specPoints: Int = 512,
-    val sgBins: Int = 512,
+    val sgBins: Int = 1024,
 ) {
     companion object {
         fun fromJson(o: JSONObject, old: PluginState) = PluginState(

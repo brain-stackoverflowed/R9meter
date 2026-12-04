@@ -34,7 +34,7 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
     private val plotBg = Paints.fill(Col.PLOT)
     private val grid = Paints.stroke(Col.GRID, 1f * d)
     private val minorGrid = Paints.stroke(0xFF202327.toInt(), 1f * d)
-    private val tickText = Paints.text(Col.TICK, 10.5f * d)
+    private val tickText = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.RIGHT)  // 축 숫자 오른쪽 정렬
     private val freqText = Paints.text(Col.TICK, 10.5f * d, align = Paint.Align.CENTER)
     private val line = Paints.stroke(Col.LINE, 1.4f * d)
     private val area = Paints.fill(0xFFFFFFFF.toInt())
@@ -47,7 +47,8 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
     private val fillPath = Path()
     private val r = RectF()
     private val pill = RectF()
-    private val waterfall = ScrollImage(512)
+    private val waterfall = ScrollImage()
+    private val wfGrid = Paints.stroke(0x38FFFFFF, 1f * d)
     private var wfScrolling = false
     private val tooltip = Tooltip(d)
     private val cursor = Paints.stroke(0x80FFFFFF.toInt(), 1f * d)
@@ -127,13 +128,13 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
 
         // dB 눈금 (오른쪽)
         val ph = specBottom - top
-        val major = when { dbLo <= -120f -> if (ph < 140f * d) 40f else 20f; ph < 110f * d -> 20f; else -> 10f }
+        val major = when { isSmall -> -dbLo / 2f; dbLo <= -120f -> if (ph < 140f * d) 40f else 20f; ph < 110f * d -> 20f; else -> 10f }
         var db = 0f
         while (db >= dbLo - 0.1f) {
             val y = yOf(db)
             val isMajor = abs(db % major) < 0.1f
             c.drawLine(left, y, right, y, if (isMajor) grid else minorGrid)
-            if (isMajor) c.drawText(Fmt.neg(db.toInt()), right + 5f * d, y + tickText.textSize * 0.35f, tickText)
+            if (isMajor) c.drawText(Fmt.neg(db.toInt()), width - pad, y + tickText.textSize * 0.35f, tickText)
             db -= major / 2f
         }
         // 주파수 눈금
@@ -143,19 +144,24 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
             if (f > fMax) break
             val x = xOf(f)
             c.drawLine(x, top, x, specBottom, grid)
-            c.drawText(Fmt.freq(f), x, labelY, freqText)
+            // 작은 패널: 100 · 1k · 10k만
+            if (!isSmall || f == 100f || f == 1000f || f == 10000f) c.drawText(Fmt.freq(f), x, labelY, freqText)
         }
 
         // dB 범위 버튼
         val label = when (Prefs.specRange) { 0 -> "60 dB"; 1 -> "90 dB"; else -> "120 dB" }
         val pw0 = pillText.measureText("120 dB") + 14f * d
-        pill.set(right - pw0 - 4f * d, top + 4f * d, right - 4f * d, top + 4f * d + pillText.textSize + 10f * d)
+        // dB 범위 버튼은 큰 패널에서만 (작은·중간은 데이터만)
+        if (isLarge) pill.set(right - pw0 - 4f * d, top + 4f * d, right - 4f * d, top + 4f * d + pillText.textSize + 10f * d)
+        else pill.setEmpty()
         if (wfOn) drawWaterfall(c, left, right, labelY + 6f * d, height - pad, ::xOf)
 
         if (frame != null && frame.n > 0) drawSpectrum(c, frame, left, top, right, specBottom, dbLo, ::xOf, ::yOf)
 
-        c.drawRoundRect(pill, 6f * d, 6f * d, pillBg)
-        c.drawText(label, pill.centerX(), pill.centerY() + pillText.textSize * 0.35f, pillText)
+        if (!pill.isEmpty) {
+            c.drawRoundRect(pill, 6f * d, 6f * d, pillBg)
+            c.drawText(label, pill.centerX(), pill.centerY() + pillText.textSize * 0.35f, pillText)
+        }
         if (touchX >= 0f && frame != null && frame.n > 0 && sm.size == frame.n) drawTouch(c, frame.n, top, specBottom, yOf = { yOf(it) })
     }
 
@@ -182,6 +188,9 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
 
     private fun drawWaterfall(c: Canvas, left: Float, right: Float, top: Float, bottom: Float, xOf: (Float) -> Float) {
         val sg = MeterModel.spectrogram
+        val x0 = Math.round(xOf(sg.fMin)).toFloat()
+        val x1 = Math.round(xOf(sg.fMax)).toFloat()
+        waterfall.configure((x1 - x0).toInt(), (bottom - top).toInt())   // 화면 픽셀 1:1
         waterfall.setPalette(3, -100f, -12f)   // 테마 컬러맵
         waterfall.ingest(1)
         waterfall.setTilt(when (Prefs.specTiltDisp) { 1 -> 3f; 2 -> 4.5f; 3 -> 6f; else -> 0f }, sg.fMin, sg.fMax)
@@ -190,20 +199,21 @@ class SpectrumView(ctx: Context, private val onOptions: () -> Unit) : MeterView(
         if (waterfall.bins == 0) return
         val off = waterfall.smoothOffset(frameDt)
         wfScrolling = off > 0.01f
+        val vis = waterfall.visibleRows(bottom - top)
         c.save()
         c.clipRect(left, top, right, bottom)
-        c.translate(0f, -off * (bottom - top) / 512f)
-        waterfall.draw(c, xOf(sg.fMin), top, xOf(sg.fMax), bottom, 512, 4)
+        c.translate(0f, -off * waterfall.rowPx)
+        waterfall.draw(c, x0, Math.round(top).toFloat(), vis + 4)
         c.restore()
         // 오른쪽 시간축 (위 = 지금)
-        val total = 512 * waterfall.rowSeconds
+        val total = vis * waterfall.rowSeconds
         val step = when { total > 40f -> 10f; total > 16f -> 4f; total > 8f -> 2f; else -> 1f }
-        c.drawText("0s", right + 5f * d, top + tickText.textSize, tickText)
+        c.drawText("0s", width - 8f * d, top + tickText.textSize, tickText)
         var t = step
         while (t < total) {
             val y = top + t / total * (bottom - top)
-            c.drawLine(right, y, right + 3f * d, y, grid)
-            c.drawText("−${t.toInt()}s", right + 5f * d, y + tickText.textSize * 0.35f, tickText)
+            c.drawLine(left, y, right, y, wfGrid)   // 시간 눈금선 (워터폴 위)
+            c.drawText("−${t.toInt()}s", width - 8f * d, y + tickText.textSize * 0.35f, tickText)
             t += step
         }
     }

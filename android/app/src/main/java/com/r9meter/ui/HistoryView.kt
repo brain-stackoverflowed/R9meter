@@ -24,7 +24,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
     override val title = "History"
     private val plotBg = Paints.fill(Col.PLOT)
     private val grid = Paints.stroke(Col.GRID, 1f * d)
-    private val tickText = Paints.text(Col.TICK, 11f * d)
+    private val tickText = Paints.text(Col.TICK, 11f * d, align = Paint.Align.RIGHT)  // 축 숫자 오른쪽 정렬
     private val timeText = Paints.text(Col.TICK, 11f * d, align = Paint.Align.CENTER)
     private val target = Paints.dashed(0xFFB5B7BA.toInt(), 1.5f * d)
     private val mPaint = Paints.stroke(Col.HIST_M, 1.2f * d)
@@ -105,7 +105,7 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
         // 세로로 긴 화면: 그래프는 가로로 넓은 비율로 줄이고, 아래에 현재 라우드니스 수치
         val full = height - pad - timeText.textSize - 6f * d
         val plotMax = top + (right - left + 30f * d) * 0.75f
-        val showStats = full - plotMax > 110f * d
+        val showStats = isLarge && full - plotMax > 110f * d
         val bottom = if (showStats) plotMax else full
         r.set(left, top, right, bottom); c.drawRect(r, plotBg)
         if (showStats) drawStats(c, pad, bottom + timeText.textSize + 18f * d, height - pad, st)
@@ -117,9 +117,10 @@ class HistoryView(ctx: Context, private val onOptions: () -> Unit) : MeterView(c
         var idx = 0
         while (v >= yLo) {
             val y = yOf(v)
-            val major = idx % labelEvery == 0
+            // 0 dB 기준으로 맞춘 눈금만 숫자 (5·10·20 dB 간격)
+            val major = Math.round(v) % (5 * labelEvery) == 0
             c.drawLine(left, y, right, y, if (major) grid else minorGrid)
-            if (major) c.drawText(Fmt.neg(v.toInt()), right + 6f * d, y + tickText.textSize * 0.35f, tickText)
+            if (major) c.drawText(Fmt.neg(Math.round(v)), width - pad, y + tickText.textSize * 0.35f, tickText)
             v -= 5f; idx++
         }
         val ty = yOf(st.loudnessTarget)

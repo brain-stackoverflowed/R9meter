@@ -14,29 +14,33 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
 
-/** 패널 틀: [⚙  제목  ⤢] 헤더 + 미터 (Insight 2와 같은 구성) */
+/**
+ * 패널 틀: [⚙  제목 ⤢] 머리 + 미터.
+ *  - 제목을 누르면 크게/원래대로 (큰 삼각형 버튼 없음)
+ *  - 톱니는 중간 크기 이상에서만. 작은 패널은 머리도 얇게
+ *  - 크기 단계(작음/중간/큼)를 정해 미터에 알려줌 → 미터가 표시할 정보를 고름
+ */
 @SuppressLint("ViewConstructor")
 class PanelFrame(ctx: Context, val meter: MeterView, private val onMaximize: (PanelFrame) -> Unit) : LinearLayout(ctx) {
     private val d = resources.displayMetrics.density
     var maximized = false
-        set(v) { field = v; maxIcon.invalidate() }
+        set(v) { field = v; updateClass(width, height) }
 
-    private val maxIcon = object : View(ctx) {
-        private val p = Paints.fill(Col.GREEN)
-        private val path = Path()
-        override fun onDraw(c: Canvas) {
-            val s = minOf(width, height) * 0.38f
-            val cx = width / 2f; val cy = height / 2f
-            path.reset()
-            if (!maximized) { // 바깥으로 향하는 두 삼각형
-                path.moveTo(cx + s, cy - s); path.lineTo(cx + s * 0.1f, cy - s); path.lineTo(cx + s, cy - s * 0.1f); path.close()
-                path.moveTo(cx - s, cy + s); path.lineTo(cx - s * 0.1f, cy + s); path.lineTo(cx - s, cy + s * 0.1f); path.close()
-            } else { // 안쪽으로
-                path.moveTo(cx + s * 0.15f, cy - s * 0.15f); path.lineTo(cx + s, cy - s * 0.15f); path.lineTo(cx + s * 0.15f, cy - s); path.close()
-                path.moveTo(cx - s * 0.15f, cy + s * 0.15f); path.lineTo(cx - s, cy + s * 0.15f); path.lineTo(cx - s * 0.15f, cy + s); path.close()
-            }
-            c.drawPath(path, p)
+    private val header = FrameLayout(ctx)
+    private val gear = TextView(ctx).apply {
+        text = "⚙"; textSize = 14f; setTextColor(Col.DIM); gravity = Gravity.CENTER
+        setOnClickListener { meter.showOptions() }
+    }
+    private val title = TextView(ctx).apply {
+        textSize = 14f; setTextColor(Col.TEXT); gravity = Gravity.CENTER
+        typeface = Paints.bold
+        isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
+        val dim = Col.DIM and 0x00FFFFFF or 0x99000000.toInt()
+        text = android.text.SpannableString("${meter.title}  ⤢").apply {
+            setSpan(android.text.style.ForegroundColorSpan(dim), meter.title.length, length, 0)
+            setSpan(android.text.style.RelativeSizeSpan(0.75f), meter.title.length, length, 0)
         }
+        setOnClickListener { onMaximize(this@PanelFrame) }
     }
 
     init {
@@ -45,22 +49,34 @@ class PanelFrame(ctx: Context, val meter: MeterView, private val onMaximize: (Pa
             setColor(Col.PANEL); setStroke((Themes.borderWidth * d).toInt(), Col.PANEL_BORDER); cornerRadius = Themes.radius * d
         }
         setPadding((1 * d).toInt(), 0, (1 * d).toInt(), (1 * d).toInt())
-        val header = FrameLayout(ctx)
-        val gear = TextView(ctx).apply {
-            text = "⚙"; textSize = 16f; setTextColor(Col.DIM); gravity = Gravity.CENTER
-            setOnClickListener { meter.showOptions() }
-        }
-        val title = TextView(ctx).apply {
-            text = meter.title; textSize = 15f; setTextColor(Col.TEXT); gravity = Gravity.CENTER
-            typeface = Paints.bold
-        }
-        maxIcon.setOnClickListener { onMaximize(this) }
-        val hh = (30 * d).toInt()
-        header.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hh))
-        header.addView(gear, FrameLayout.LayoutParams(hh + (8 * d).toInt(), hh, Gravity.START))
-        header.addView(maxIcon, FrameLayout.LayoutParams(hh, hh, Gravity.END))
-        addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hh))
+        header.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            marginStart = (34 * d).toInt(); marginEnd = (34 * d).toInt()
+        })
+        header.addView(gear, FrameLayout.LayoutParams((34 * d).toInt(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (28 * d).toInt()))
         addView(meter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateClass(w, h)
+    }
+
+    private fun updateClass(w: Int, h: Int) {
+        if (w == 0 || h == 0) return
+        val wd = w / d; val hd = h / d
+        val cls = when {
+            maximized || (hd >= 420f && wd >= 300f) -> MeterView.LARGE
+            hd < 180f || wd < 200f -> MeterView.SMALL
+            else -> MeterView.MEDIUM
+        }
+        meter.sizeClass = cls
+        val small = cls == MeterView.SMALL
+        val hh = ((if (small) 20 else 28) * d).toInt()
+        gear.visibility = if (small) View.GONE else View.VISIBLE
+        title.textSize = if (small) 11f else 14f
+        val lp = header.layoutParams
+        if (lp.height != hh) { lp.height = hh; post { header.requestLayout() } }
     }
 }
 

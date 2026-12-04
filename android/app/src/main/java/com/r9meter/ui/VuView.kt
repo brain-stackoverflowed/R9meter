@@ -84,7 +84,7 @@ class VuView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
         val pad = 6f * d
         val w = width - pad * 2; val h = height - pad * 2
         val n = chs.size
-        val side = n == 2 && w > h * 1.5f
+        val side = n == 2 && h <= w * 1.2f   // 세로로 긴 패널(최대 크기)만 위아래로
         for (i in 0 until n) {
             val (x0, y0, mw, mh) = if (n == 1) arrayOf(pad, pad, w, h)
                 else if (side) arrayOf(pad + i * (w / 2 + pad / 2), pad, w / 2 - pad / 2, h)
@@ -118,7 +118,8 @@ class VuView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
         arcPath(aZero, a3, rr + 2.5f * d); c.drawPath(arc, redLine)
         numText.textSize = (radius * 0.085f).coerceIn(9f * d, 15f * d)
         pctText.textSize = numText.textSize * 0.72f
-        for ((v, lab) in MARKS) {
+        val full = isLarge   // 작은·중간 패널: 큰 눈금만, 퍼센트·글자 없음
+        for ((v, lab) in if (full) MARKS else MARKS_SIMPLE) {
             val a = ang(v)
             val red = v > 0f
             tickPaint.color = if (red) Col.RED else scaleLine.color
@@ -127,9 +128,9 @@ class VuView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
             numText.color = if (red) Col.RED else scaleLine.color
             c.drawText(lab, px(a, rr + 12f * d), py(a, rr + 12f * d) + numText.textSize * 0.35f, numText)
         }
-        // 퍼센트 눈금 (아래쪽 점)
+        // 퍼센트 눈금 (아래쪽 점) — 큰 패널에서만
         val rp = rr - 22f * d
-        for (p in intArrayOf(0, 20, 40, 60, 80, 100)) {
+        if (full) for (p in intArrayOf(0, 20, 40, 60, 80, 100)) {
             val a = -maxA + 2f * maxA * (p / 100f / 1.4125f)
             c.drawCircle(px(a, rp), py(a, rp), 2f * d, dotPaint)
             c.drawText("$p", px(a, rp - 11f * d), py(a, rp - 11f * d) + pctText.textSize * 0.35f, pctText)
@@ -141,14 +142,16 @@ class VuView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
 
         // 채널 이름 + 램프
         label.color = if (Prefs.vuStyle == 1) 0xFF2A2522.toInt() else Col.DIM
-        c.drawText("$name   VU", x0 + 8f * d, y0 + h - 8f * d, label)
+        c.drawText(if (isLarge) "$name   VU" else name, x0 + 8f * d, y0 + h - 8f * d, label)
         val lr = 4.5f * d
         val ly = y0 + 10f * d
         val lx2 = x0 + w - 12f * d; val lx1 = lx2 - 26f * d
         c.drawCircle(lx1, ly, lr, if (now < peakUntil[i]) lampPeak else lampOff)
         c.drawCircle(lx2, ly, lr, if (now < clipUntil[i]) lampClip else lampOff)
-        c.drawText("PEAK", lx1, ly + lr + lampText.textSize + 1f * d, lampText)
-        c.drawText("CLIP", lx2, ly + lr + lampText.textSize + 1f * d, lampText)
+        if (isLarge) {
+            c.drawText("PEAK", lx1, ly + lr + lampText.textSize + 1f * d, lampText)
+            c.drawText("CLIP", lx2, ly + lr + lampText.textSize + 1f * d, lampText)
+        }
     }
 
     private fun abs1(v: Float) = v == 0f || v == -20f || v == -10f
@@ -169,5 +172,6 @@ class VuView(ctx: Context, private val onOptions: () -> Unit) : MeterView(ctx) {
         private val NAMES = arrayOf("L", "R", "M", "S")
         private val MARKS = listOf(-20f to "20", -10f to "10", -7f to "7", -5f to "5", -4f to "4", -3f to "3", -2f to "2",
             -1f to "1", 0f to "0", 1f to "1", 2f to "2", 3f to "3")
+        private val MARKS_SIMPLE = listOf(-20f to "20", -10f to "10", -5f to "5", 0f to "0", 3f to "3")
     }
 }
