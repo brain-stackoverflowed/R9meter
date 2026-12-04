@@ -124,6 +124,7 @@ private:
     std::atomic<bool> resetRequested { false }, paused { false };
     int lastPlayStartCounter = 0;
     double lastAudioMs = 0;
+    double lastFillMs = 0;   // 무음 채우기를 마지막으로 한 시각
 
     mutable juce::CriticalSection targetLock;
     juce::String host;

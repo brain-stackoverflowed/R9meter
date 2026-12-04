@@ -16,6 +16,8 @@ int main (int argc, char** argv)
         fifo.push (buf, 2);
         juce::Thread::sleep (10);
     }
+    // 두 번째 인자: 오디오를 끊고 몇 초 더 돌릴지 (재생 정지 시 미터가 내려가는지 확인용)
+    if (argc > 2) juce::Thread::sleep (atoi (argv[2]) * 1000);
     auto s = svc.getSnapshot();
     printf ("harness: I=%.2f S=%.2f M=%.2f TP=%.2f  settings.preset=%d target=%.1f paused=%d\n", s.integrated, s.shortTerm, s.momentary, s.truePeakMax, svc.getSettings().presetIndex, svc.getSettings().loudnessTarget, (int) svc.isPaused());
     return 0;

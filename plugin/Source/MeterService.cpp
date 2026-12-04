@@ -230,10 +230,9 @@ void MeterService::processAudio()
     for (int c = 0; c < r9::kMaxChannels; ++c)
         ptrs[c] = planar[(size_t) c].data();
 
-    for (;;)
+    // 한 블록 분석 (실제 오디오든, 호스트가 멈춰서 대신 넣는 무음이든 같은 경로)
+    auto analyze = [&] (int n)
     {
-        const int n = fifo.pop (planar, 4096);
-        if (n <= 0) break;
         engine.process (ptrs, chs, n);
 
         // Spectrum은 채널 평균, Sound Field는 L/R (모노면 같은 신호)
@@ -255,7 +254,35 @@ void MeterService::processAudio()
         }
         soundField.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
         scope.process (ptrs[0], ptrs[chs >= 2 ? 1 : 0], n);
-        lastAudioMs = juce::Time::getMillisecondCounterHiRes();
+    };
+
+    for (;;)
+    {
+        const int n = fifo.pop (planar, 4096);
+        if (n <= 0) break;
+        analyze (n);
+        lastAudioMs = lastFillMs = juce::Time::getMillisecondCounterHiRes();
+    }
+
+    // 재생을 멈추면 많은 호스트가 플러그인에 오디오를 더 넘기지 않음 → 마지막 스펙트럼·레벨이 그대로 멈춰 보임.
+    // 150 ms 넘게 아무것도 안 오면 그동안의 시간만큼 무음을 대신 넣어 미터가 자연스럽게 내려가게 함.
+    // (Integrated / LRA는 절대 게이트(−70 LUFS) 아래라 무음이 반영되지 않음)
+    const double nowMs = juce::Time::getMillisecondCounterHiRes();
+    if (nowMs - lastAudioMs > 150.0 && ! paused.load())
+    {
+        const double sr = engine.getSampleRate();
+        int remaining = (int) juce::jmin (sr * 0.5, sr * (nowMs - lastFillMs) / 1000.0);
+        if (remaining > 0)
+        {
+            for (auto& ch : planar) std::fill (ch.begin(), ch.end(), 0.0f);
+            while (remaining > 0)
+            {
+                const int n = juce::jmin (remaining, 4096);
+                analyze (n);
+                remaining -= n;
+            }
+            lastFillMs = nowMs;
+        }
     }
 
     // Intelligibility: 선택한 Relay 슬롯의 대사 오디오를 가져와 분석
