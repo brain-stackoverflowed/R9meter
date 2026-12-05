@@ -42,6 +42,9 @@ private:
     juce::String serial() const;
     bool appIsInFront();
     void installFile (const juce::String& serial, const juce::File& apk);
+    bool isOnline (const juce::String& serial);
+    bool ensureOnline (const juce::String& serial);
+    void explainConnectError (const juce::String& adbOutput);
     juce::String installedVersion (const juce::String& serial);
 
     mutable juce::CriticalSection lock;

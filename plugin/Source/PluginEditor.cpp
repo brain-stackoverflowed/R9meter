@@ -21,10 +21,13 @@ public:
         hostEdit.setText (svc.getHost(), false);
         hostEdit.setTextToShowWhenEmpty ("172.30.1.13", juce::Colours::grey);
         hostEdit.onReturnKey = [this] { applyTarget(); };
+        hostEdit.onFocusLost = [this] { applyTarget(); };
         addAndMakeVisible (hostEdit);
         portEdit.setText (juce::String (svc.getPort()), false);
         portEdit.setInputRestrictions (5, "0123456789");
         portEdit.onReturnKey = [this] { applyTarget(); };
+        portEdit.onFocusLost = [this] { applyTarget(); };
+        portEdit.setTooltip (u8 ("미터 연결 포트 — R9 앱 ⚙ > 연결 포트와 같게 (기본 7777). ADB(5555)와는 별개"));
         addAndMakeVisible (portEdit);
 
         connectButton.setButtonText (u8 ("연결"));
@@ -137,7 +140,17 @@ private:
         processor.getService().updateSettings (juce::var (o));
     }
 
-    void applyTarget() { processor.setTarget (hostEdit.getText().trim(), portEdit.getText().getIntValue()); }
+    // 미터 연결 포트 (R9 앱 설정의 "연결 포트"와 같아야 함, 기본 7777). ADB 포트 5555와는 별개
+    void applyTarget()
+    {
+        int port = portEdit.getText().getIntValue();
+        if (port < 1024 || port > 65535)
+        {
+            port = MeterService::defaultPort;
+            portEdit.setText (juce::String (port), false);
+        }
+        processor.setTarget (hostEdit.getText().trim(), port);
+    }
 
     void exportCsv()
     {

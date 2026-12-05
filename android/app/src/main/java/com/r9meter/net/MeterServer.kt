@@ -21,7 +21,11 @@ import kotlin.concurrent.thread
  * R9 쪽 TCP 서버. PC의 VST 플러그인이 여기로 접속합니다.
  * 메시지: [u32 길이(LE, type 포함)][u8 type][payload]  — docs/PROTOCOL.md
  */
-class MeterServer(private val port: Int = DEFAULT_PORT) {
+class MeterServer(port: Int = DEFAULT_PORT) {
+    /** 지금 듣고 있는 포트 (앱 설정에서 바꿀 수 있음) */
+    @Volatile var port: Int = port
+        private set
+    @Volatile private var generation = 0
     companion object {
         const val DEFAULT_PORT = 7777
         private const val TAG = "MeterServer"
@@ -56,7 +60,16 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
     fun start() {
         if (running) return
         running = true
-        thread(name = "R9MeterAccept", isDaemon = true) { acceptLoop() }
+        val gen = ++generation
+        thread(name = "R9MeterAccept", isDaemon = true) { acceptLoop(gen) }
+    }
+
+    /** 포트를 바꿔 다시 듣기 (이전 접속은 끊김) */
+    fun restart(newPort: Int) {
+        if (newPort == port && running) return
+        stop()
+        port = newPort
+        start()
     }
 
     fun stop() {
@@ -65,14 +78,14 @@ class MeterServer(private val port: Int = DEFAULT_PORT) {
         runCatching { client?.close() }
     }
 
-    private fun acceptLoop() {
-        while (running) {
+    private fun acceptLoop(gen: Int) {
+        while (running && gen == generation) {
             try {
                 ServerSocket().use { ss ->
                     ss.reuseAddress = true
                     ss.bind(InetSocketAddress(port))
                     serverSocket = ss
-                    while (running) {
+                    while (running && gen == generation) {
                         val s = ss.accept()
                         // 새 접속이 오면 이전 접속은 끊음 (플러그인 인스턴스 하나만 표시)
                         runCatching { client?.close() }

@@ -380,10 +380,32 @@ fun Activity.showAppSettings(onChanged: () -> Unit, onTheme: (String) -> Unit) {
     choice(col, "테마 (PC 플러그인의 \"테마\" 탭에서 새로 만들 수 있음)", names, names.indexOf(Themes.currentName).coerceAtLeast(0)) {
         dlg.dismiss(); onTheme(names[it])
     }
+    col.addView(sectionLabel("연결"))
+    val portRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    portRow.addView(TextView(this).apply { text = "연결 포트"; textSize = 15f; setTextColor(Col.TEXT); isSingleLine = true },
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    val portEdit = android.widget.EditText(this).apply {
+        setText(Prefs.listenPort.toString()); textSize = 15f; setTextColor(Col.TEXT); isSingleLine = true
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        filters = arrayOf(android.text.InputFilter.LengthFilter(5))
+        setOnEditorActionListener { v, _, _ ->
+            val p = v.text.toString().toIntOrNull()
+            if (p != null && p in 1024..65535) { Prefs.listenPort = p; onChanged() } else setText(Prefs.listenPort.toString())
+            false
+        }
+    }
+    portRow.addView(portEdit, LinearLayout.LayoutParams((90 * resources.displayMetrics.density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT))
+    col.addView(portRow)
+    col.addView(sectionLabel("PC 플러그인의 포트와 같아야 합니다 (기본 7777). ADB 포트 5555와는 별개입니다."))
     col.addView(sectionLabel("성능 — R9은 발열이 쌓이면 느려지거나 멈춥니다"))
     check(col, "60fps로 그리기 (기본 30fps, 켜면 발열 증가)", Prefs.fps60) { Prefs.fps60 = it; onChanged() }
     check(col, "저지연 WiFi (끊김이 있을 때만 켜세요, 전력 사용 증가)", Prefs.lowLatencyWifi) { Prefs.lowLatencyWifi = it; onChanged() }
     col.addView(sectionLabel("패널 조합은 위쪽 레이아웃 이름을 누르면 바꿀 수 있습니다."))
     dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle("앱 설정").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null).show()
+        .setTitle("앱 설정").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("닫기", null)
+        .setOnDismissListener {   // 완료 키 없이 닫아도 포트 반영
+            val p = portEdit.text.toString().toIntOrNull()
+            if (p != null && p in 1024..65535 && p != Prefs.listenPort) { Prefs.listenPort = p; onChanged() }
+        }
+        .show()
 }

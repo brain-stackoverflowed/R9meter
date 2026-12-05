@@ -61,6 +61,34 @@ void AdbHelper::enableWirelessOverUsb()   { push (Job::wireless); }
 void AdbHelper::bringAppToFront()         { push (Job::front); }
 void AdbHelper::installApk (const juce::File& f) { push (Job::install, f); }
 
+// get-state 출력이 정확히 "device"일 때만 연결된 것 (오류 문구 "device '…' not found"도 device를 포함하므로 contains 금지)
+bool AdbHelper::isOnline (const juce::String& s)
+{
+    int code = -1;
+    const auto st = adb ({ "-s", s, "get-state" }, 5000, &code).trim();
+    return code == 0 && st == "device";
+}
+
+bool AdbHelper::ensureOnline (const juce::String& s)
+{
+    if (isOnline (s)) return true;
+    const auto conn = adb ({ "connect", s }, 8000);
+    if (isOnline (s)) return true;
+    log (u8 ("✘ R9에 ADB로 연결되지 않아 중단합니다 (") + s + ")");
+    explainConnectError (conn);
+    return false;
+}
+
+void AdbHelper::explainConnectError (const juce::String& out)
+{
+    if (out.contains ("10061") || out.containsIgnoreCase ("refused"))
+        log (u8 ("  → R9이 이 IP에 있지만 무선 ADB가 꺼져 있습니다 (재부팅하면 꺼짐). R9을 안드로이드 모드로 USB 연결하고 'USB로 무선 ADB 켜기'를 누르세요."));
+    else if (out.contains ("10060") || out.containsIgnoreCase ("timed out") || out.containsIgnoreCase ("no route"))
+        log (u8 ("  → 이 IP에서 응답이 없습니다. R9의 IP가 바뀌었을 수 있습니다 (R9 앱이 연결 안 됐을 때 위쪽에 IP가 표시됨, 또는 R9 설정 > WiFi). 같은 WiFi인지도 확인하세요."));
+    else
+        log (u8 ("  → R9이 켜져 있고 같은 WiFi인지, IP가 맞는지 확인하세요."));
+}
+
 juce::String AdbHelper::installedVersion (const juce::String& s)
 {
     const auto out = adb ({ "-s", s, "shell", "dumpsys", "package", package }, 8000);
@@ -147,11 +175,10 @@ void AdbHelper::run()
             {
                 case Job::test:
                 {
-                    log (u8 ("연결 테스트: ") + s);
-                    log (adb ({ "connect", s }, 8000));
-                    int code = 0;
-                    const auto state = adb ({ "-s", s, "get-state" }, 5000, &code);
-                    if (state.contains ("device"))
+                    log (u8 ("연결 테스트: ") + s + u8 ("  (ADB 포트 5555 — 미터 연결 포트 7777과 별개)"));
+                    const auto conn = adb ({ "connect", s }, 8000);
+                    log (conn);
+                    if (isOnline (s))
                     {
                         const auto model = adb ({ "-s", s, "shell", "getprop ro.product.model" }, 5000);
                         const auto installed = adb ({ "-s", s, "shell", "pm list packages com.r9meter" }, 5000).contains (package);
@@ -161,30 +188,43 @@ void AdbHelper::run()
                     }
                     else
                     {
-                        log (u8 ("✘ 연결 실패: ") + state);
-                        log (u8 ("  R9 재부팅 후라면 R9을 안드로이드 모드로 USB 연결하고 'USB로 무선 ADB 켜기'를 누르세요."));
+                        log (u8 ("✘ 연결 실패"));
+                        explainConnectError (conn);
                         const juce::ScopedLock sl (lock);
                         status = u8 ("ADB: 연결 안 됨");
                     }
                     break;
                 }
                 case Job::wireless:
+                {
                     log (u8 ("USB로 무선 ADB 켜기 (adb -d tcpip 5555)"));
-                    log (adb ({ "-d", "tcpip", "5555" }, 10000));
+                    const auto r = adb ({ "-d", "tcpip", "5555" }, 10000);
+                    log (r);
+                    if (r.contains ("no devices") || r.contains ("not found"))
+                    {
+                        log (u8 ("✘ USB로 연결된 기기가 없습니다. R9을 안드로이드 모드로 두고 USB 케이블로 PC에 연결한 뒤 다시 누르세요."));
+                        log (u8 ("  (USB DAC 모드에서는 USB ADB가 안 됩니다. R9 설정 > 개발자 옵션 > USB 디버깅도 켜져 있어야 합니다.)"));
+                        break;
+                    }
                     juce::Thread::sleep (2000);
-                    log (adb ({ "connect", s }, 8000));
+                    const auto conn = adb ({ "connect", s }, 8000);
+                    log (conn);
+                    if (isOnline (s)) log (u8 ("✔ 무선 ADB 연결됨 — 이제 USB를 빼거나 DAC 모드로 바꿔도 됩니다."));
+                    else explainConnectError (conn);
                     break;
+                }
                 case Job::front:
-                    adb ({ "connect", s }, 8000);
+                    if (! ensureOnline (s)) break;
                     log (u8 ("앱 띄우기: ") + adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 8000));
                     break;
                 case Job::install:
                     log (u8 ("APK 설치: ") + job.second.getFileName());
-                    adb ({ "connect", s }, 8000);
+                    if (! ensureOnline (s)) break;
                     installFile (s, job.second);
                     break;
                 case Job::installLatest:
                 {
+                    if (! ensureOnline (s)) break;   // 기기가 없으면 다운로드도 하지 않음
                     log (u8 ("GitHub 최신 APK 다운로드 중…"));
                     const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("R9Meter-latest.apk");
                     tmp.deleteFile();
@@ -197,7 +237,6 @@ void AdbHelper::run()
                         fos.writeFromInputStream (*stream, -1);
                     }
                     log (u8 ("다운로드 완료 (") + juce::String (tmp.getSize() / 1024) + " KB), " + u8 ("설치 중…"));
-                    adb ({ "connect", s }, 8000);
                     installFile (s, tmp);
                     break;
                 }
@@ -213,9 +252,9 @@ void AdbHelper::run()
             {
                 lastKeepAliveMs = now;
                 const auto s = serial();
-                if (! adb ({ "-s", s, "get-state" }, 4000).contains ("device"))
+                if (! isOnline (s))
                     adb ({ "connect", s }, 6000);
-                if (! appIsInFront())
+                if (isOnline (s) && ! appIsInFront())
                 {
                     adb ({ "-s", s, "shell", "am", "start", "-n", activity }, 6000);
                     log (u8 ("자동 유지: 앱이 앞에 없어서 다시 띄움"));

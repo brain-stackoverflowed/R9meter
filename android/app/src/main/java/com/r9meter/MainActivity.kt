@@ -48,7 +48,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class MainActivity : Activity(), Choreographer.FrameCallback {
-    private val server = MeterServer()
+    private val server by lazy { MeterServer(Prefs.listenPort) }
     private lateinit var host: LayoutHost
     private lateinit var status: TextView
     private lateinit var layoutName: TextView
@@ -116,7 +116,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         for (b in listOf(resetBtn, pauseBtn, holdBtn))
             top.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4f) })
         top.addView(plain("⚙", 15f) {
-            showAppSettings(onChanged = { applyPowerSettings() }, onTheme = { name ->
+            showAppSettings(onChanged = { applyPowerSettings(); server.restart(Prefs.listenPort) }, onTheme = { name ->
                 applyTheme(name)
                 server.sendState(JSONObject().put("themeActive", name)) // PC 플러그인도 기억
             })
@@ -271,7 +271,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private fun updateHeader() {
         val st = MeterModel.state
         val conn = if (MeterModel.connected) "● 연결됨  ${MeterModel.peer}"
-                   else "○ 대기 — PC에서 ${localIp()} : ${MeterServer.DEFAULT_PORT}"
+                   else "○ 대기 — PC에서 ${localIp()} : ${server.port}"
         val key = "$conn|${MeterModel.presetName}|${st.paused}|${st.hold}"
         if (key == lastHeader) return
         lastHeader = key
@@ -284,7 +284,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     private fun statusDetail(): String =
-        if (MeterModel.connected) "연결됨 — ${MeterModel.peer}" else "대기 중 — PC 플러그인에 ${localIp()} : ${MeterServer.DEFAULT_PORT} 입력"
+        if (MeterModel.connected) "연결됨 — ${MeterModel.peer}" else "대기 중 — PC 플러그인에 ${localIp()} : ${server.port} 입력"
 
     private fun localIp(): String = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()

@@ -130,6 +130,9 @@ object Prefs {
     /** PC 플러그인에서 받은 사용자 테마 (JSON 배열) */
     var customThemes: String get() = sp.getString("customThemes", "[]") ?: "[]"; set(v) { sp.edit().putString("customThemes", v).apply() }
 
+    /** R9이 듣는 미터 연결 포트 (PC 플러그인의 포트와 같아야 함) */
+    var listenPort: Int get() = int("listenPort", 7777); set(v) = setInt("listenPort", v)
+
     // 성능
     var fps60: Boolean get() = bool("fps60", false); set(v) = setBool("fps60", v)
     var lowLatencyWifi: Boolean get() = bool("lowLatencyWifi", false); set(v) = setBool("lowLatencyWifi", v)
